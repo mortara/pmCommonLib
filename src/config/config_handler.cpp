@@ -97,12 +97,35 @@ static void handleConfigCSS(AsyncWebServerRequest *request)
     request->send(response);
 }
 
+// A page of another website could make the browser of a logged-in user post a
+// form to the device (reboot, new WiFi settings, ...). Browsers name the site
+// a POST comes from in the Origin header; it has to be the device itself.
+static bool sameOrigin(AsyncWebServerRequest *request)
+{
+    if(!request->hasHeader("Origin"))
+        return true;
+
+    String origin = request->header("Origin");
+    int scheme = origin.indexOf("://");
+    if(scheme >= 0)
+        origin = origin.substring(scheme + 3);
+
+    return origin.equalsIgnoreCase(request->host());
+}
+
 void handleConfigManagerRoot(AsyncWebServerRequest *request) {
 
     String req = request->url();
     req.toLowerCase();
 
     pmLogging.LogLn("Webserver handle request ... " + req);
+
+    if(request->method() != HTTP_GET && !sameOrigin(request))
+    {
+        pmLogging.LogLn("Rejected a form that was sent from another website");
+        request->send(403, "text/plain", "Forbidden");
+        return;
+    }
 
     std::list<ConfigPageDefinition> &pages = pmCommonLib.ConfigHandler.ConfigPages;
 
@@ -183,6 +206,7 @@ void pmConfigHandler::Loop()
     if(_rebootAt != 0 && (long)(millis() - _rebootAt) >= 0)
     {
         pmLogging.LogLn("Rebooting on user request");
+        pmLogging.Flush();
         ESP.restart();
     }
 }
@@ -243,6 +267,7 @@ String pmConfigHandler::StatusPage(AsyncWebServerRequest *request)
             html += statusRow("Access point IP", WiFi.softAPIP().toString());
     }
     html += statusRow("MAC address", WiFi.macAddress());
+    html += statusRow("Password protection", pmCommonLib.Security.Enabled() ? "Active" : "Off");
     html += "</table>";
 
     html += "<form action='/config/status.html' method='POST' onsubmit=\"return confirm('Reboot the device now?')\">"

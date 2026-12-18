@@ -1,18 +1,19 @@
 #include "webserial.hpp"
+#include "../util/lock.hpp"
 
-String inputString;
+// Filled by the web server task, read by whoever calls GetInput().
+static String inputString;
+static pmMutex inputLock;
+
+// Input nobody fetches must not pile up without limit.
+static const size_t MaxPendingInput = 256;
 
 void recvMsg(const uint8_t *data, size_t len)
 {
-    Serial.println("Received Data...");
-    String d = "";
-    for(int i=0; i < (int)len; i++){
-        d += char(data[i]);
-    }
+    pmLockGuard guard(inputLock);
 
-    inputString = inputString + d;
-
-    Serial.println(d);
+    for(size_t i = 0; i < len && inputString.length() < MaxPendingInput; i++)
+        inputString += char(data[i]);
 }
 
 void WebSerialLoggerClass::Setup()
@@ -33,11 +34,13 @@ void WebSerialLoggerClass::Begin(AsyncWebServer *_server)
 
 char WebSerialLoggerClass::GetInput()
 {
-    if(inputString == "")
+    pmLockGuard guard(inputLock);
+
+    if(inputString.length() == 0)
         return ' ';
 
     char c = inputString[0];
-    inputString = inputString.substring(1);
+    inputString.remove(0, 1);
     return c;
 }
 

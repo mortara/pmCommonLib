@@ -1,6 +1,6 @@
 {
   "name": "pmCommonLib",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A collection of classes i regulary use in my projects",
   "keywords": "ESP32, Arduino, PlatformIO, ESP8266",
   "repository":
@@ -24,46 +24,40 @@
     {
       "owner": "ESP32Async",
       "name": "AsyncTCP",
-      "version": "*",
+      "version": "3.6.1",
       "platforms": ["espressif32"]
     },
     {
       "owner": "ESP32Async",
       "name": "ESPAsyncTCP",
-      "version": "*",
+      "version": "2.0.0",
       "platforms": ["espressif8266"]
     },
     {
       "owner": "mathieucarbou",
       "name": "MycilaWebSerial",
-      "version": "https://github.com/mathieucarbou/MycilaWebSerial.git",
+      "version": "8.2.3",
       "platforms": "*"
     },
     {
       "owner": "ESP32Async",
       "name": "ESPAsyncWebServer",
-      "version": "https://github.com/ESP32Async/ESPAsyncWebServer.git",
+      "version": "3.12.1",
       "platforms": "*"
     },
     {
       "owner": "hmueller01",
-      "name": "PubSubClient",
-      "version": "https://github.com/hmueller01/pubsubclient3.git",
+      "name": "PubSubClient3",
+      "version": "3.3.2",
       "platforms": "*"
     },
     {
       "owner": "bblanchon",
       "name": "ArduinoJson",
-      "version": "https://github.com/bblanchon/ArduinoJson.git",
+      "version": "7.4.3",
       "platforms": "*"
     }
   ],
   "frameworks": "*",
   "platforms": "*"
 }
-
-
-	
-	
-    
-	

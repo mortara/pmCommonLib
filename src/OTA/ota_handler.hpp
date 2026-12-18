@@ -11,7 +11,9 @@ class OTAHandlerClass
         bool _setup = false;
         unsigned long ota_timer = 0;
         int last_perc = 0;
-        
+        uint32_t _securityRevision = 0;
+
+        void applyPassword();
         void onStart();
         void onEnd();
         void onProgress(unsigned int progress, unsigned int total);

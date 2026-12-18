@@ -16,6 +16,7 @@ void OTAHandlerClass::Start()
     ArduinoOTA.onEnd(std::bind(&OTAHandlerClass::onEnd, this));
     ArduinoOTA.onProgress([this](unsigned int progress, unsigned int total) { this->onProgress(progress, total); });
     ArduinoOTA.onError([this](ota_error_t error) { this->onError(error); });
+    applyPassword();
     ArduinoOTA.begin();
 
     pmLogging.LogLn("OTA started");
@@ -26,6 +27,18 @@ void OTAHandlerClass::Start()
 bool OTAHandlerClass::IsSetup()
 {
     return _setup;
+}
+
+void OTAHandlerClass::applyPassword()
+{
+    _securityRevision = pmCommonLib.Security.Revision();
+
+    // Without a library password the application stays free to call
+    // ArduinoOTA.setPassword() itself.
+    if(!pmCommonLib.Security.Enabled())
+        return;
+
+    ArduinoOTA.setPassword(pmCommonLib.Security.Password().c_str());
 }
 
 void OTAHandlerClass::onStart()
@@ -40,6 +53,7 @@ void OTAHandlerClass::onStart()
 
     // NOTE: if updating FS this would be the place to unmount FS using FS.end()
     pmLogging.LogLn("Start updating " + type);
+    pmLogging.Flush();
     OTAOnly = true;
 }
 
@@ -47,6 +61,7 @@ void OTAHandlerClass::onEnd()
 {
     pmLogging.LogLn("Done!");
     pmLogging.LogLn("Rebooting");
+    pmLogging.Flush();
 
     delay(1000);
 }
@@ -90,7 +105,13 @@ void OTAHandlerClass::Loop()
     if(now - ota_timer > 100UL)
     {
       if(ota_running)
+      {
+        // The password was changed on the config page.
+        if(_securityRevision != pmCommonLib.Security.Revision())
+          applyPassword();
+
         ArduinoOTA.handle();
+      }
       else
       {
         if(WiFi.isConnected())

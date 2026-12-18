@@ -8,6 +8,9 @@ void pmCommonLibClass::Setup(bool mqtt, bool webserial, bool ota, bool general)
     ConfigHandler.Setup();
     pmLogging.Setup();
 
+    // Before the WiFi manager: it may open the setup access point right away.
+    Security.Setup();
+
     if(general)
     {
         Settings.Setup();
@@ -55,8 +58,8 @@ void pmCommonLibClass::Start()
         MQTTConnector.Begin();
     #endif
 
-    
-    
+    Security.Begin();
+
     #ifndef PMCOMMONNOWEBSERIAL
     if(WebSerial.IsSetup())
         WebSerial.Begin(WebServer.GetServer());
@@ -71,6 +74,7 @@ void pmCommonLibClass::Loop()
 
     previousMillis = currentMillis;
 
+    pmLogging.Loop();
     ConfigHandler.Loop();
     WiFiManager.Loop();
 

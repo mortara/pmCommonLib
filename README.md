@@ -20,6 +20,7 @@ pmCommonLib streamlines the development of ESP-based projects by providing ready
 - 🔧 **Settings Handler** - Dynamic web-based settings configuration
 - 🔌 **I2C Support** - I2C device management with built-in scanner
 - 📝 **Logging System** - Comprehensive logging with multiple output options
+- 🔒 **Password Protection** - One device password for web interface, WebSerial, OTA and the setup access point
 - 🎯 **Modular Design** - Enable/disable modules as needed to save resources
 
 ## 📋 Requirements
@@ -46,7 +47,10 @@ This library integrates the following excellent libraries:
 - [**PubSubClient**](https://github.com/hmueller01/pubsubclient3) - MQTT client library
 - [**ArduinoJson**](https://github.com/bblanchon/ArduinoJson) - JSON serialization and deserialization
 
-All dependencies are automatically installed when using PlatformIO.
+All dependencies are automatically installed when using PlatformIO. They are
+pinned to fixed versions in `library.json`, so a build does not change on its
+own when one of them publishes a new release. To update one, raise its version
+there (and in `platformio.ini`) and rebuild.
 
 ## 🚀 Installation
 
@@ -203,14 +207,56 @@ Wrapper for Arduino OTA (Over-The-Air) updates, enabling remote firmware updates
 - Error handling and recovery
 
 **Usage:**
-```cpp
-// OTA is automatically initialized with Setup()
-// Access OTA handler for advanced configuration
-pmCommonLib.OTAHandler.SetHostname("mydevice");
-pmCommonLib.OTAHandler.SetPassword("update123");
-```
+
+OTA is initialized by `Setup()` and started as soon as WiFi is connected. If a
+device password is set (see [Security](#security)), it is also the OTA
+password; pass it to the upload tool, e.g. `upload_flags = --auth=<password>`
+in `platformio.ini`. Without a device password the application can still call
+`ArduinoOTA.setPassword()` itself before `pmCommonLib.Start()`.
 
 **Access:** Available as `pmCommonLib.OTAHandler`
+
+---
+
+### Security
+
+One device password protects everything the device offers over the network:
+
+- the web interface, including WebSerial and all pages the application
+  registers (HTTP digest authentication, user name `admin` by default)
+- OTA updates
+- the access point of the WiFi setup portal (WPA2)
+
+Without a password all of this is open to everyone in reach; the log and the
+status page say so. There are three ways to set one:
+
+```cpp
+// 1. In the firmware, before Setup(). Used until a password is saved on the
+//    device, so even the very first setup access point is protected.
+pmCommonLib.Security.SetDefaultCredentials("admin", "my-device-password");
+pmCommonLib.Setup();
+```
+
+```ini
+; 2. As a build flag
+build_flags = -D PMCOMMON_DEFAULT_PASSWORD=\"my-device-password\"
+```
+
+3. On the device: config page **Security**. A password saved there replaces
+   the firmware default.
+
+The password needs 8 to 63 printable ASCII characters (the WPA2 limits). It is
+stored unencrypted in LittleFS, like the WiFi and MQTT passwords, and it is
+sent in plain text when it is changed on the config page - there is no TLS.
+Forms of the config pages are only accepted when they are sent from the
+device's own pages.
+
+Forgot the password? Erase the flash (`pio run -t erase`) and flash again, or
+ship a firmware that calls `pmCommonLib.Security.SetCredentials("admin", "")`.
+
+`PMCOMMONLIB_HAS_SECURITY` is defined when this module is available.
+
+**Access:** Available as `pmCommonLib.Security`
 
 ---
 
@@ -579,7 +625,10 @@ For a list of known issues and planned features, please visit the [GitHub Issues
 Common issues:
 - Ensure sufficient flash size for LittleFS (recommended: 4MB+ flash)
 - WebSerial may require page refresh on first connection
-- MQTT reconnection delay is 5 seconds by default
+- MQTT reconnects after 5 seconds; the pause doubles after every failed attempt, up to 60 seconds
+- MQTT messages are queued (128 on ESP32, 32 on ESP8266, `MQTT_MAX_QUEUE`); when the queue is full the oldest state messages are dropped
+- Log lines are written to the logfile about once per second, so the last second before a crash can be missing
+- With a device password, WebSerial relies on the browser sending the login for the WebSocket as well
 
 ---
 

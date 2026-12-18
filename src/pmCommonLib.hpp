@@ -16,9 +16,15 @@
 #endif
 
 #include "Webserver/webserver.hpp"
+#include "security/security.hpp"
 
 #ifndef PMCOMMONLIB_H
 #define PMCOMMONLIB_H
+
+// Lets applications check at compile time what this version offers.
+#define PMCOMMONLIB_VERSION_MAJOR 1
+#define PMCOMMONLIB_VERSION_MINOR 1
+#define PMCOMMONLIB_HAS_SECURITY 1
 
 class pmCommonLibClass
 {
@@ -27,6 +33,7 @@ class pmCommonLibClass
     public:
         pmConfigHandler ConfigHandler;
         pmSettingsClass Settings;
+        pmSecurityClass Security;
 
         #ifndef PMCOMMONNOMQTT
         MQTTConnectorClass MQTTConnector;

@@ -16,15 +16,24 @@
 //
 // MAIN CODE
 //
+void I2CScanner::setup(TwoWire &bus)
+{
+  //  The caller configured this bus (pins, speed), so it is used as it is.
+  //  Useful where the second bus is not known to the macros below, e.g.
+  //  Wire1 on an ESP32.
+  wire = &bus;
+
+  pmLogging.LogLn("");
+  reset();
+}
+
+
 void I2CScanner::setup()
 {
-#if defined (ESP8266) || defined(ESP32)
-  uint8_t sda = 21;  //  21
-  uint8_t scl = 22;  //  22
-  Wire.begin(sda, scl, (uint8_t)100000);  //  ESP32 - change config pins if needed.
-#else
+  //  The application owns the bus. begin() without arguments keeps the pins
+  //  of a bus that is already running and otherwise starts it on the board's
+  //  default pins. (This used to force SDA 21 / SCL 22.)
   Wire.begin();
-#endif
 
 #if defined WIRE_IMPLEMENT_WIRE1 || WIRE_INTERFACES_COUNT > 1
   Wire1.begin();
@@ -367,6 +376,11 @@ void I2CScanner::I2Cscan()
     delay(100);
   }
 
+#if defined(ESP32)
+  //  The scan changes the bus speed; the application wants its own back.
+  uint32_t previousClock = wire->getClock();
+#endif
+
   for (uint8_t address = addressStart; address <= addressEnd; address++)
   {
     bool printLine = printAll;
@@ -441,6 +455,10 @@ void I2CScanner::I2Cscan()
     Serial.println(F("\t[KHz]"));
   }
 */
+
+#if defined(ESP32)
+  if (previousClock > 0) wire->setClock(previousClock);
+#endif
 
   stopScan = millis();
   if (header)

@@ -76,7 +76,10 @@ class I2CScanner
         
     public:
 
+        //  Scans Wire; starts it on the board's default pins if it is not running yet.
         void setup();
+        //  Scans the given bus, which the caller has already started.
+        void setup(TwoWire &bus);
         void loop();
 };
 

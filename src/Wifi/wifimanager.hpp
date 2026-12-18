@@ -47,6 +47,7 @@ class WIFIManagerClass
 
         bool connecting = false;
         bool captiveportalactive = false;
+        bool _portalRouteRegistered = false;
         bool connected = false;
         unsigned long interval = 10000;
         unsigned long _lastConnectionTry = 0;

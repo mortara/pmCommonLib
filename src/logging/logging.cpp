@@ -10,7 +10,7 @@ void pmLoggingClass::LogLn(String text, bool towebserial, bool toserial)
 
 void pmLoggingClass::Log(String text, bool newline, bool towebserial, bool toserial)
 {
-    Log(text.c_str(),false, towebserial,toserial);
+    Log(text.c_str(), newline, towebserial, toserial);
 }
 
 void pmLoggingClass::LogLn(const char *text, bool towebserial, bool toserial)
@@ -25,25 +25,40 @@ void pmLoggingClass::LogLn()
 
 void pmLoggingClass::Log(const char *text, bool newline, bool towebserial, bool toserial)
 {
-    #ifndef PMCOMMONNOWEBSERIAL
-    if(towebserial)
-    {
-        if(newline)
-            pmCommonLib.WebSerial.println(text);
-        else
-            pmCommonLib.WebSerial.print(text);
-    }
-    #endif
+    if(text == nullptr)
+        text = "";
 
-    if(toserial)
     {
-        if(newline)
-            Serial.println(text);
-        else
-            Serial.print(text);
+        // Several tasks log at the same time; without the lock their output
+        // gets mixed up and the line bookkeeping breaks.
+        pmLockGuard guard(_lock);
+
+        #ifndef PMCOMMONNOWEBSERIAL
+        if(towebserial)
+        {
+            if(newline)
+                pmCommonLib.WebSerial.println(text);
+            else
+                pmCommonLib.WebSerial.print(text);
+        }
+        #endif
+
+        if(toserial)
+        {
+            if(newline)
+                Serial.println(text);
+            else
+                Serial.print(text);
+        }
+
+        writeToLogFile(text, newline);
     }
 
-    writeToLogFile(text, newline);
+    // During startup every line goes straight to the logfile, so a crash in
+    // setup() still leaves a complete boot log. Flush() takes the locks in
+    // its own order, so it must run after _lock is released.
+    if(!_buffered && _fileLoggingReady)
+        Flush();
 }
 
 String pmLoggingClass::logFileName(int index)
@@ -68,15 +83,57 @@ void pmLoggingClass::rotateLogFiles()
 
 void pmLoggingClass::Setup()
 {
+    pmLockGuard files(_fileLock);
+
     rotateLogFiles();
 
     File file = LittleFS.open(logFileName(0), "w");
     if(file)
         file.close();
 
+    pmLockGuard guard(_lock);
     _currentLogFileSize = 0;
     _atLineStart = true;
+    _pending = "";
     _fileLoggingReady = true;
+}
+
+void pmLoggingClass::Loop()
+{
+    // From the first loop on the lines are only collected by Log(), which
+    // keeps slow flash writes out of the tasks that log.
+    if(!_buffered)
+    {
+        pmLockGuard guard(_lock);
+        _buffered = true;
+        _lastFlush = millis();
+        return;
+    }
+
+    if(millis() - _lastFlush >= LOGFILE_FLUSH_INTERVAL_MS)
+        Flush();
+}
+
+void pmLoggingClass::Flush()
+{
+    pmLockGuard files(_fileLock);
+
+    String chunk;
+    {
+        pmLockGuard guard(_lock);
+        _lastFlush = millis();
+        if(_pending.length() == 0)
+            return;
+        chunk = std::move(_pending);
+        _pending = "";
+    }
+
+    File file = LittleFS.open(logFileName(0), "a");
+    if(!file)
+        return;
+
+    file.print(chunk);
+    file.close();
 }
 
 void pmLoggingClass::Begin()
@@ -89,36 +146,35 @@ void pmLoggingClass::Begin()
 
 void pmLoggingClass::writeToLogFile(const char *text, bool newline)
 {
+    // Called with _lock held.
     if(!_fileLoggingReady || _currentLogFileSize >= LOGFILE_MAX_SIZE)
         return;
 
-    File file = LittleFS.open(logFileName(0), "a");
-    if(!file)
-        return;
-
-    size_t written = 0;
-
+    String line;
     if(_atLineStart)
-        written += file.print("[" + String(millis()) + "] ");
+        line = "[" + String(millis()) + "] ";
 
-    written += file.print(text);
+    line += text;
 
     if(newline)
-    {
-        written += file.println();
-        _atLineStart = true;
-    }
-    else
-    {
-        _atLineStart = false;
-    }
+        line += "\r\n";
 
-    _currentLogFileSize += written;
-    file.close();
+    _atLineStart = newline;
+
+    if(_pending.length() + line.length() > LOGFILE_BUFFER_MAX)
+        return;
+
+    _pending += line;
+    _currentLogFileSize += line.length();
 }
 
 String pmLoggingClass::handleLogsRoot(AsyncWebServerRequest *request)
 {
+    // Show the current log including the lines that are still in RAM.
+    Flush();
+
+    pmLockGuard files(_fileLock);
+
     if(request->hasParam("file"))
     {
         String requestedFile = request->getParam("file")->value();
@@ -176,15 +232,21 @@ String pmLoggingClass::handleLogsPost(AsyncWebServerRequest *request)
 {
     if(request->hasParam("action", true) && request->getParam("action", true)->value() == "clear")
     {
-        for(int i = 0; i < LOGFILE_COUNT; i++)
         {
-            String name = logFileName(i);
-            if(LittleFS.exists(name))
-                LittleFS.remove(name);
-        }
+            pmLockGuard files(_fileLock);
 
-        _currentLogFileSize = 0;
-        _atLineStart = true;
+            for(int i = 0; i < LOGFILE_COUNT; i++)
+            {
+                String name = logFileName(i);
+                if(LittleFS.exists(name))
+                    LittleFS.remove(name);
+            }
+
+            pmLockGuard guard(_lock);
+            _currentLogFileSize = 0;
+            _atLineStart = true;
+            _pending = "";
+        }
 
         pmLogging.LogLn("Logfiles cleared by user");
     }

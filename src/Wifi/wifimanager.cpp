@@ -3,7 +3,7 @@
 
 String WIFIManagerClass::captivePortalRedirector(AsyncWebServerRequest *request)
 {
-    request->redirect("/config/wifi.html");
+    request->redirect(captiveportalactive ? "/config/wifi.html" : "/config/");
     return "";
 }
 
@@ -175,11 +175,12 @@ void WIFIManagerClass::Setup(bool autoconnect)
   pmLogging.LogLn("Setting up WIFI manager");
   LoadConfig();
 
-  if(autoconnect)
-    Connect();
-
+  // Before Connect(): the name of the setup access point contains it.
   if(_wificredentials.Hostname == "")
     _wificredentials.Hostname = WiFi.getHostname();
+
+  if(autoconnect)
+    Connect();
 
   ConfigHTTPRegisterFunction f1 = std::bind(&WIFIManagerClass::handleWifManagerRoot, this, std::placeholders::_1);
   ConfigHTTPRegisterFunction f2 = std::bind(&WIFIManagerClass::handlePOSTrequest, this, std::placeholders::_1);
@@ -237,15 +238,35 @@ void WIFIManagerClass::StartCaptivePortal()
   // AP_STA (rather than plain AP) so the device can keep retrying the
   // stored STA credentials in the background while the portal is up.
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("ESP-WIFI-MANAGER-" + _wificredentials.Hostname, "", 7);
+
+  // With a device password the access point is WPA2 protected, otherwise
+  // anyone nearby could join it and reconfigure the device.
+  String ssid = "ESP-WIFI-MANAGER-" + _wificredentials.Hostname;
+  String password = pmCommonLib.Security.Password();
+
+  if(password.length() >= 8)
+  {
+    WiFi.softAP(ssid.c_str(), password.c_str(), 7);
+    pmLogging.LogLn("Access point " + ssid + " is protected with the device password");
+  }
+  else
+  {
+    WiFi.softAP(ssid.c_str(), nullptr, 7);
+    pmLogging.LogLn("WARNING: access point " + ssid + " is open, no device password set");
+  }
 
   IPAddress IP = WiFi.softAPIP();
   pmLogging.LogLn("AP IP address: " + IP.toString());
 
-  ConfigHTTPRegisterFunction f1 = std::bind(&WIFIManagerClass::captivePortalRedirector, this, std::placeholders::_1);
-  
-  pmCommonLib.WebServer.RegisterOn("/", f1);
-  //pmCommonLib.WebServer.StopRegistrations();
+  // The portal can start many times, the route must only be added once.
+  if(!_portalRouteRegistered)
+  {
+    ConfigHTTPRegisterFunction f1 = std::bind(&WIFIManagerClass::captivePortalRedirector, this, std::placeholders::_1);
+
+    pmCommonLib.WebServer.RegisterOn("/", f1);
+    _portalRouteRegistered = true;
+  }
+
   captiveportalactive = true;
 }
 

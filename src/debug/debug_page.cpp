@@ -23,7 +23,7 @@ static const char DEBUG_PAGE[] PROGMEM = R"HTML(
 .dbg .bits .b{font-family:ui-monospace,Consolas,monospace;font-weight:700;border-radius:3px;background:#eef0f3}
 .dbg .bits .b.on{background:#034078;color:#fff}
 .dbg .bits .b.set{cursor:pointer;outline:1px dashed #1282A2}
-.dbg .bits .l{color:#034078;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbg .bits .l{color:#034078;font-size:.72rem;white-space:nowrap;padding:2px 6px}
 .dbg .chg{box-shadow:0 0 0 3px #f5a623}
 .dbg .lvl{display:inline-block;min-width:22px;text-align:center;border-radius:3px;font-weight:700;background:#eef0f3}
 .dbg .lvl.on{background:#034078;color:#fff}
@@ -43,7 +43,7 @@ static const char DEBUG_PAGE[] PROGMEM = R"HTML(
 <script>
 (function(){
 var root=document.getElementById('dbgRoot'),errorBox=document.getElementById('dbgError');
-var previous={},current={},allowWrite=false,restarting=false,timer=null;
+var previous={},current={},allowWrite=false,restarting=false,timer=null,lastState=null;
 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined&&text!==null)e.textContent=text;return e;}
 function hex(n){return '0x'+(n<16?'0':'')+n.toString(16).toUpperCase();}
@@ -263,7 +263,7 @@ function renderMode(state){
 
   if(debug){
     var label=el('label'),box2=el('input');box2.type='checkbox';box2.checked=allowWrite;
-    box2.onchange=function(){allowWrite=box2.checked;poll();};
+    box2.onchange=function(){allowWrite=box2.checked;if(lastState)render(lastState);};
     label.appendChild(box2);label.appendChild(document.createTextNode(' Allow writing (set pins and outputs)'));
     bar.appendChild(label);
   }
@@ -274,6 +274,7 @@ function renderMode(state){
 function render(state){
   var debug=state.mode==='debug';
   if(!debug)allowWrite=false;
+  lastState=state;
   current={};
   var fragment=document.createDocumentFragment();
   fragment.appendChild(renderMode(state));

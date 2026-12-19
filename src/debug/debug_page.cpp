@@ -259,6 +259,7 @@ function renderMode(state){
     ?'Debug mode: the application is switched off. All devices can be read; outputs and free pins can be set. The next restart returns to normal operation.'
     :'Normal operation: the application is running. This page only looks: pin levels and the devices that are safe to read next to it.'));
 
+  if(state.loopGapMs)box.appendChild(el('p','muted','Main loop: longest round '+state.loopGapMs+' ms, of which this page '+state.loopWorkMs+' ms (last 10 s).'));
   if(!state.loopRunning)box.appendChild(el('p','notice error','The application does not call pmCommonLib.Debug.Loop() at the moment: devices are not scanned or read.'));
 
   var bar=el('div','bar');

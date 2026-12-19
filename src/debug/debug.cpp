@@ -363,9 +363,21 @@ bool pmDebugClass::pageOpen(uint32_t now) const
 void pmDebugClass::Loop()
 {
     uint32_t now = millis();
+
+    if(_looped)
+        _loopGapMax.Add(now - _lastLoop.load(), now);
+
     _lastLoop = now;
     _looped = true;
 
+    loopWork(now);
+
+    uint32_t end = millis();
+    _loopWorkMax.Add(end - now, end);
+}
+
+void pmDebugClass::loopWork(uint32_t now)
+{
     if(!_typesResolved)
         resolveTypes();
 
@@ -696,9 +708,12 @@ bool pmDebugClass::runRead(uint32_t now)
                 continue;
 
             pmDebug::Reading reading;
+            uint32_t started = millis();
             reading.ok = type.read(*_buses[device.bus].wire, device.address, debugReady(), reading);
+            uint32_t took = millis() - started;
 
             pmLockGuard guard(_lock);
+            device.readMs = took;
             device.reading = reading.ok ? reading : pmDebug::Reading();   // no old values for a silent device
             device.lastReadOk = reading.ok;
             device.everRead = true;
@@ -718,9 +733,12 @@ bool pmDebugClass::runRead(uint32_t now)
             continue;
 
         pmDebug::Reading reading;
+        uint32_t started = millis();
         reading.ok = device.read(reading);
+        uint32_t took = millis() - started;
 
         pmLockGuard guard(_lock);
+        device.readMs = took;
         device.reading = reading.ok ? reading : pmDebug::Reading();
         device.lastReadOk = reading.ok;
         device.everRead = true;
@@ -778,6 +796,11 @@ void pmDebugClass::FillState(JsonDocument &doc)
         doc["modeHeldBy"] = _forcedReason;
     doc["loopRunning"] = loopRunning;
 
+    // Longest time between two Loop() calls in the last seconds, and the
+    // longest time one of them took itself
+    doc["loopGapMs"] = _loopGapMax.Get(millis());
+    doc["loopWorkMs"] = _loopWorkMax.Get(millis());
+
     JsonArray buses = doc["buses"].to<JsonArray>();
     for(size_t b = 0; b < _buses.size(); b++)
     {
@@ -817,6 +840,7 @@ void pmDebugClass::FillState(JsonDocument &doc)
                     ? stateName(pmDebugLogic::GetDeviceState(device.expected, device.inScan, device.lastReadOk))
                     : "pending";
 
+                deviceJson["ms"] = device.readMs;
                 deviceJson["readable"] = type != nullptr
                     && pmDebugLogic::ReadAllowed(debugReady(), type->readableWhileRunning, device.handPicked, type->safeToGuess);
 
@@ -877,6 +901,7 @@ void pmDebugClass::FillState(JsonDocument &doc)
         JsonObject deviceJson = spi.add<JsonObject>();
         deviceJson["name"] = device.name;
         deviceJson["software"] = device.softwareSpi;
+        deviceJson["ms"] = device.readMs;
         deviceJson["readable"] = (bool)device.read && (debugReady() || device.readableWhileRunning);
         deviceJson["hasRead"] = (bool)device.read;
 

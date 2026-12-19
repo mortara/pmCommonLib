@@ -203,6 +203,39 @@ namespace pmDebugLogic
         return (now - lastPoll) < PAGE_OPEN_MS && (now - lastRead) >= READ_INTERVAL_MS;
     }
 
+    // Largest value of the last windowMs: "how long did the longest loop
+    // take lately". A peak older than the window gives way to the next
+    // value; with nothing new for two windows there is nothing to tell.
+    class RecentMax
+    {
+        public:
+            explicit RecentMax(uint32_t windowMs) : _windowMs(windowMs) {}
+
+            void Add(uint32_t value, uint32_t now)
+            {
+                if(!_any || value >= _max || (uint32_t)(now - _at) > _windowMs)
+                {
+                    _max = value;
+                    _at = now;
+                    _any = true;
+                }
+            }
+
+            uint32_t Get(uint32_t now) const
+            {
+                if(!_any || (uint32_t)(now - _at) > 2 * _windowMs)
+                    return 0;
+
+                return _max;
+            }
+
+        private:
+            uint32_t _windowMs;
+            uint32_t _max = 0;
+            uint32_t _at = 0;
+            bool _any = false;
+    };
+
     // Is the application calling Loop()? Asked from the web task, while the
     // loop runs in another one: the loop's time stamp may be newer than the
     // clock value the caller took a moment earlier. That is "just ran", not

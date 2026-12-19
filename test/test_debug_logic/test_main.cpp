@@ -225,6 +225,30 @@ void test_loop_running_survives_the_millis_overflow(void)
     TEST_ASSERT_TRUE(LoopRunning(true, 0x00000010u, 0xFFFFFFF0u));
 }
 
+void test_recent_max_keeps_the_largest_value_of_the_last_seconds(void)
+{
+    RecentMax longest(10000);
+
+    longest.Add(5, 1000);
+    longest.Add(3, 2000);
+    TEST_ASSERT_EQUAL_UINT32(5, longest.Get(2500));
+
+    longest.Add(8, 3000);
+    TEST_ASSERT_EQUAL_UINT32(8, longest.Get(3500));
+}
+
+void test_recent_max_forgets_an_old_peak(void)
+{
+    RecentMax longest(10000);
+
+    longest.Add(900, 1000);
+    longest.Add(3, 11001);
+    TEST_ASSERT_EQUAL_UINT32(3, longest.Get(11500));
+
+    // Nothing new for a long time: nothing to tell
+    TEST_ASSERT_EQUAL_UINT32(0, longest.Get(40000));
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -257,6 +281,8 @@ int main(int, char **)
     RUN_TEST(test_loop_counts_as_running_shortly_after_it_ran);
     RUN_TEST(test_loop_that_ran_after_the_page_looked_at_the_clock_is_running);
     RUN_TEST(test_loop_running_survives_the_millis_overflow);
+    RUN_TEST(test_recent_max_keeps_the_largest_value_of_the_last_seconds);
+    RUN_TEST(test_recent_max_forgets_an_old_peak);
     RUN_TEST(test_forced_debug_mode_starts_without_the_marker);
     RUN_TEST(test_debug_mode_never_starts_in_an_application_that_does_not_support_it);
     return UNITY_END();

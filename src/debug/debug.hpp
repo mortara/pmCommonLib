@@ -49,6 +49,7 @@
 #include <initializer_list>
 #include <vector>
 #include "debug_types.hpp"
+#include "debug_logic.hpp"
 #include "../util/lock.hpp"
 
 #define DebugModeFlagPath "/debug_mode.flag"
@@ -179,6 +180,7 @@ class pmDebugClass
             bool inScan = false;
             bool lastReadOk = true;
             bool everRead = false;
+            uint32_t readMs = 0;       // how long the last read took
             bool handPicked = false;   // type chosen on the page, may be wrong
             uint32_t lastRead = 0;
             std::vector<String> labels;
@@ -201,6 +203,7 @@ class pmDebugClass
             bool readableWhileRunning = false;
             bool lastReadOk = true;
             bool everRead = false;
+            uint32_t readMs = 0;       // how long the last read took
             uint32_t lastRead = 0;
             std::function<void()> prepare;
             std::function<bool(pmDebug::Reading &)> read;
@@ -257,6 +260,12 @@ class pmDebugClass
 
         std::atomic<uint32_t> _lastLoop{0};
         std::atomic<bool> _looped{false};
+
+        // For the page: how long the application's loop took lately, and how
+        // much of that was this library. Written by Loop(), read by the page.
+        pmDebugLogic::RecentMax _loopGapMax{10000};
+        pmDebugLogic::RecentMax _loopWorkMax{10000};
+        void loopWork(uint32_t now);
         std::atomic<uint32_t> _lastPoll{0};
         std::atomic<bool> _polled{false};
         size_t _readCursor = 0;

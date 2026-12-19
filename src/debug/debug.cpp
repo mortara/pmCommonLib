@@ -778,10 +778,12 @@ bool pmDebugClass::pinSwitchable(int pin) const
 
 void pmDebugClass::FillState(JsonDocument &doc)
 {
-    _lastPoll = millis();
+    uint32_t fillStarted = millis();
+    _lastPoll = fillStarted;
     _polled = true;
 
     pmLockGuard guard(_lock);
+    uint32_t lockWait = millis() - fillStarted;
 
     static const char *modeNames[] = {"", "in", "pullup", "pulldown", "low", "high", "blink"};
 
@@ -955,6 +957,12 @@ void pmDebugClass::FillState(JsonDocument &doc)
         pinJson["set"] = modeNames[entry != nullptr ? (int)entry->mode : 0];
         pinJson["switchable"] = pinSwitchable(pin);
     }
+
+    // What this answer cost: waiting for the loop to let go, building it
+    doc["lockWaitMs"] = lockWait;
+    doc["fillMs"] = millis() - fillStarted - lockWait;
+    doc["freeHeap"] = ESP.getFreeHeap();
+    doc["maxBlock"] = ESP.getMaxAllocHeap();
 }
 
 String pmDebugClass::Command(const String &action, const std::function<String(const char *)> &param)

@@ -330,12 +330,17 @@ static String debugPage(AsyncWebServerRequest *request)
 
 static void handleDebugState(AsyncWebServerRequest *request)
 {
+    static uint32_t lastSendMs = 0;
+    uint32_t started = millis();
+
     JsonDocument doc;
     pmCommonLib.Debug.FillState(doc);
+    doc["lastHandlerMs"] = lastSendMs;
 
     AsyncResponseStream *response = request->beginResponseStream("application/json");
     response->addHeader("Cache-Control", "no-store");
     serializeJson(doc, *response);
+    lastSendMs = millis() - started;
     request->send(response);
 }
 

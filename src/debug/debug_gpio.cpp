@@ -75,6 +75,17 @@ namespace
     }
 }
 
+void pmDebugClass::DriveOutput(int pin, bool high)
+{
+    if(!pmDebugGpio::ValidOutput(pin))
+        return;
+
+    // The output latch can be set before the driver is switched on
+    gpio_set_level((gpio_num_t)pin, high ? 1 : 0);
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, high ? HIGH : LOW);
+}
+
 namespace pmDebugGpio
 {
     int PinCount()

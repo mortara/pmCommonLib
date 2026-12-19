@@ -43,7 +43,7 @@ static const char DEBUG_PAGE[] PROGMEM = R"HTML(
 <script>
 (function(){
 var root=document.getElementById('dbgRoot'),errorBox=document.getElementById('dbgError');
-var previous={},current={},allowWrite=false,restarting=false,timer=null,lastState=null;
+var previous={},current={},allowWrite=false,restarting=false,timer=null,lastState=null,pollFailed=false;
 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined&&text!==null)e.textContent=text;return e;}
 function hex(n){return '0x'+(n<16?'0':'')+n.toString(16).toUpperCase();}
@@ -101,7 +101,7 @@ function renderReading(reading,device,key,outputs,busIndex){
     for(var i=0;i<outputs.count;i++){var o=el('option',null,'Output '+i);o.value=i;which.appendChild(o);}
     var number=el('input');number.type='number';number.min=0;number.max=outputs.max;number.value=0;
     bar.appendChild(which);bar.appendChild(number);
-    bar.appendChild(button('Set',function(){send({a:'out',bus:busIndex,addr:device.address,output:which.value,value:number.value}).then(poll);}));
+    bar.appendChild(button('Set',function(){number.blur();which.blur();send({a:'out',bus:busIndex,addr:device.address,output:which.value,value:number.value}).then(poll);}));
     bar.appendChild(el('span','muted','0 .. '+outputs.max));
     box.appendChild(bar);
   }
@@ -132,8 +132,17 @@ function renderBus(bus,debug){
     if(device.candidates&&device.candidates.length){
       var select=el('select');
       var none=el('option',null,'choose ...');none.value='';select.appendChild(none);
-      device.candidates.forEach(function(name){var o=el('option',null,name);o.value=name;if(device.known&&name===device.type)o.selected=true;select.appendChild(o);});
-      select.onchange=function(){send({a:'type',bus:bus.index,addr:device.address,type:select.value}).then(poll);};
+      var safe={};
+      device.candidates.forEach(function(c){safe[c.name]=c.safe;var o=el('option',null,c.name);o.value=c.name;if(device.known&&c.name===device.type)o.selected=true;select.appendChild(o);});
+      select.onchange=function(){
+        select.blur();
+        var pick=select.value;
+        // Reading most types starts with sending a register number. To a device of another kind that is a command.
+        if(pick&&!safe[pick]&&!confirm('Reading a '+pick+' sends data to the device. If it is something else, that can change its state (switch its outputs, for example). It is read in debug mode only. Choose '+pick+'?')){
+          select.value=device.known?device.type:'';return;
+        }
+        send({a:'type',bus:bus.index,addr:device.address,type:pick}).then(poll);
+      };
       typeCell.appendChild(select);
       if(!device.known&&device.type)typeCell.appendChild(el('div','muted',device.type+' (not in the catalogue)'));
     }else{
@@ -231,7 +240,7 @@ function renderPins(pins){
         var select=el('select');
         [['','set ...'],['in','input'],['pullup','input, pull-up'],['pulldown','input, pull-down'],['low','output low'],['high','output high'],['blink','blink']].forEach(function(o){
           var option=el('option',null,o[1]);option.value=o[0];select.appendChild(option);});
-        select.onchange=function(){if(select.value)send({a:'pin',pin:pin.pin,v:select.value}).then(poll);};
+        select.onchange=function(){select.blur();if(select.value)send({a:'pin',pin:pin.pin,v:select.value}).then(poll);};
         set.appendChild(select);
       }
       row.appendChild(set);
@@ -250,7 +259,13 @@ function renderMode(state){
     ?'Debug mode: the application is switched off. All devices can be read; outputs and free pins can be set. The next restart returns to normal operation.'
     :'Normal operation: the application is running. This page only looks: pin levels and the devices that are safe to read next to it.'));
 
+  if(!state.loopRunning)box.appendChild(el('p','notice error','The application does not call pmCommonLib.Debug.Loop() at the moment: devices are not scanned or read.'));
+
   var bar=el('div','bar');
+  if(!debug&&!state.modeSupported){
+    box.appendChild(el('p','muted','This application does not support debug mode.'));
+    return box;
+  }
   bar.appendChild(button(debug?'Back to normal operation':'Restart in debug mode',function(){
     var question=debug?'Restart the device in normal operation?':'Restart the device in debug mode? The application stays switched off until the next restart.';
     if(!confirm(question))return;
@@ -293,8 +308,8 @@ function poll(){
   if(restarting)return;
   clearTimeout(timer);
   fetch('/api/debug/state').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
-    .then(function(state){if(!busy()&&!restarting)render(state);})
-    .catch(function(){})
+    .then(function(state){if(pollFailed){pollFailed=false;showError('');}if(!busy()&&!restarting)render(state);})
+    .catch(function(){pollFailed=true;showError('No answer from the device. The values below are old.');})
     .then(function(){timer=setTimeout(poll,1000);});
 }
 
@@ -346,7 +361,7 @@ static void handleDebugCommand(AsyncWebServerRequest *request)
 
         if(!pmCommonLib.Debug.RequestMode(wanted == "debug"))
         {
-            request->send(500, "text/plain", "could not store the mode");
+            request->send(500, "text/plain", "debug mode is not available");
             return;
         }
 

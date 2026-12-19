@@ -171,6 +171,26 @@ void test_output_write_rejected()
     TEST_ASSERT_FALSE(OutputWriteAllowed(true,  false, 0, 0, 0, 0));       // type cannot write
 }
 
+void test_registered_type_is_read_next_to_the_application()
+{
+    TEST_ASSERT_TRUE(ReadAllowed(false, true, false, false));
+}
+
+void test_type_that_needs_debug_mode_is_not_read_next_to_the_application()
+{
+    TEST_ASSERT_FALSE(ReadAllowed(false, false, false, false));
+    TEST_ASSERT_TRUE(ReadAllowed(true, false, false, false));
+}
+
+// A type somebody picked on the page may be wrong. Reading it must not send
+// anything to a device that could be something else.
+void test_guessed_type_is_only_read_if_reading_sends_nothing()
+{
+    TEST_ASSERT_FALSE(ReadAllowed(false, true, true, false));
+    TEST_ASSERT_TRUE(ReadAllowed(false, true, true, true));
+    TEST_ASSERT_TRUE(ReadAllowed(true, true, true, false));    // debug mode: allowed
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -197,5 +217,8 @@ int main(int, char **)
     RUN_TEST(test_pin_is_not_switchable_when_anything_claims_it);
     RUN_TEST(test_output_write_allowed);
     RUN_TEST(test_output_write_rejected);
+    RUN_TEST(test_registered_type_is_read_next_to_the_application);
+    RUN_TEST(test_type_that_needs_debug_mode_is_not_read_next_to_the_application);
+    RUN_TEST(test_guessed_type_is_only_read_if_reading_sends_nothing);
     return UNITY_END();
 }

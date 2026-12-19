@@ -203,6 +203,18 @@ namespace pmDebugLogic
         return (now - lastPoll) < PAGE_OPEN_MS && (now - lastRead) >= READ_INTERVAL_MS;
     }
 
+    // May a device be read right now? debugReady: the application is off and
+    // the library owns the buses. handPicked: somebody chose the type on the
+    // page, so it may be wrong; then it is only read next to a running
+    // application if reading sends nothing to the device (safeToGuess).
+    inline bool ReadAllowed(bool debugReady, bool readableWhileRunning, bool handPicked, bool safeToGuess)
+    {
+        if(debugReady)
+            return true;
+
+        return readableWhileRunning && (!handPicked || safeToGuess);
+    }
+
     // May the page change this pin by hand?
     inline bool PinSwitchable(bool debugMode, bool validOutputPin, bool reserved, bool ownedByPeripheral, bool lockedByApp, bool ownedByDevice)
     {

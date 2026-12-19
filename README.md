@@ -455,7 +455,10 @@ void setup() {
     debug.AddI2CDevice(bus, 0x40, "INA219", "Supply");
     debug.AddSpiDevice("Display", SCK_PIN, -1, MOSI_PIN, CS_PIN, {{"Reset", RESET_PIN}});
     debug.NamePin(RELAY_PIN, "Relay", true);          // true: never switchable from the page
-    debug.SetSafeState([]() { digitalWrite(RELAY_PIN, LOW); pinMode(RELAY_PIN, OUTPUT); });
+
+    // Only if the application supports debug mode (the Active() check below):
+    debug.EnableDebugMode();
+    debug.SetSafeState([]() { pmDebugClass::DriveOutput(RELAY_PIN, false); });   // relay off
 
     pmCommonLib.Setup();
 
@@ -479,7 +482,9 @@ void loop() {
 Notes:
 
 - `Debug.Loop()` is the only place that touches buses and pins. Call it from the task your own drivers run in; the web server answers from another task and only reads what `Loop()` collected. It does nothing while nobody has the page open, reads one device per call and each device at most twice a second.
-- Without any registration the tab still shows the GPIO table.
+- Without any registration the tab still shows the GPIO table. Debug mode is only offered after `EnableDebugMode()`.
+- Use `pmDebugClass::DriveOutput(pin, high)` in the safe state: Arduino's `digitalWrite()` does nothing on a pin that is not an output yet, so "write the level, then `pinMode()`" starts low whatever was written.
+- A device the application did not register gets its type from the page. A guess can be wrong, and reading most types starts by sending a register number, which another kind of device takes as a command. Such types are only read in debug mode, after a warning; PCF8574 and MCP4728 are read by fetching bytes only and are safe to try.
 - `AddI2CDevice()` and `AddSpiDevice()` take an optional `prepare` function that runs once in debug mode before the device is read (release a reset line, start the SPI bus). `AddSpiDevice()` also takes a `read` function that returns what the page shows for the device.
 - Own device types: `pmCommonLib.Debug.AddDeviceType()` with a `pmDebug::DeviceType` (see `src/debug/debug_types.hpp`). `readableWhileRunning` says whether the type may be read in normal operation.
 - Applications can test for the feature with `#ifdef PMCOMMONLIB_HAS_DEBUG`.

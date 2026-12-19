@@ -22,6 +22,7 @@
 //      pmCommonLib.Debug.AddI2CDevice(bus, 0x20, "PCF8574", "Buttons", {"Up", "Down"});
 //      pmCommonLib.Debug.AddSpiDevice("Display", SCK, MISO, MOSI, CS, {{"Reset", 4}});
 //      pmCommonLib.Debug.NamePin(21, "Relay", true);   // true: never switchable
+//      pmCommonLib.Debug.EnableDebugMode();            // the application checks Active()
 //
 //      pmCommonLib.Setup();
 //      if(pmCommonLib.Debug.Active())
@@ -97,8 +98,19 @@ class pmDebugClass
         void AddDeviceType(const pmDebug::DeviceType &type);
 
         // Called first thing in debug mode: put outputs that must not float
-        // into a harmless state (relays off, fans on ...).
+        // into a harmless state (relays off, fans on ...). Use DriveOutput().
         void SetSafeState(std::function<void()> fn);
+
+        // Tells the library that the application knows about debug mode: it
+        // checks Active() and leaves its hardware alone then. Without this
+        // call the page does not offer debug mode. Call before
+        // pmCommonLib.Setup().
+        void EnableDebugMode() { _modeEnabled = true; }
+
+        // Makes a pin an output that starts with the given level. Arduino's
+        // digitalWrite() does nothing on a pin that is not an output yet, so
+        // "digitalWrite, then pinMode" starts low whatever was written.
+        static void DriveOutput(int pin, bool high);
 
         // ---- Life cycle
 
@@ -160,6 +172,7 @@ class pmDebugClass
             bool inScan = false;
             bool lastReadOk = true;
             bool everRead = false;
+            bool handPicked = false;   // type chosen on the page, may be wrong
             uint32_t lastRead = 0;
             std::vector<String> labels;
             std::function<void()> prepare;
@@ -224,8 +237,17 @@ class pmDebugClass
 
         std::function<void()> _safeState;
 
+        bool _modeEnabled = false;
         bool _active = false;
         bool _hardwareStarted = false;
+
+        // Debug mode in full: the application is off and the library has
+        // started the hardware. Only then anything is written, and only
+        // then devices are read that need more than looking.
+        bool debugReady() const { return _active && _hardwareStarted; }
+
+        std::atomic<uint32_t> _lastLoop{0};
+        std::atomic<bool> _looped{false};
         std::atomic<uint32_t> _lastPoll{0};
         std::atomic<bool> _polled{false};
         size_t _readCursor = 0;

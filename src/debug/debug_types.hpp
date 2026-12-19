@@ -62,6 +62,13 @@ namespace pmDebug
         uint8_t outputCount;
         uint16_t outputMax;
         bool (*write)(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value);
+
+        // True if reading only fetches bytes and sends nothing but the
+        // address. Such a type is harmless to try on a device that turns out
+        // to be something else; any other type the page only reads on a
+        // guess in debug mode (a register number sent to a port expander
+        // would switch its pins).
+        bool safeToGuess = false;
     };
 
     // A device that is only known by name: the page suggests it for an

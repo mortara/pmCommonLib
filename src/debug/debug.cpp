@@ -280,12 +280,23 @@ void pmDebugClass::Setup()
         return;
     }
 
+    // An application that does not look at Active() would simply run, with
+    // the page claiming it is off and switching pins under its drivers.
+    if(!_modeEnabled)
+    {
+        pmLogging.LogLn("Debug: debug mode was asked for, but the application does not support it");
+        return;
+    }
+
     _active = true;
     pmLogging.LogLn("Debug mode: the application is switched off for this start");
 }
 
 bool pmDebugClass::RequestMode(bool debug)
 {
+    if(debug && !_modeEnabled)
+        return false;
+
     if(!debug)
     {
         if(LittleFS.exists(DebugModeFlagPath))
@@ -346,11 +357,13 @@ bool pmDebugClass::pageOpen(uint32_t now) const
 void pmDebugClass::Loop()
 {
     uint32_t now = millis();
+    _lastLoop = now;
+    _looped = true;
 
     if(!_typesResolved)
         resolveTypes();
 
-    if(_active)
+    if(debugReady())
     {
         runBlink(now);
 
@@ -388,8 +401,8 @@ void pmDebugClass::applyPinMode(int pin, PinMode mode)
         case PinMode::PullDown: pinMode(pin, INPUT_PULLDOWN); break;
 
         // Level first, so the pin does not start with the wrong one
-        case PinMode::Low:      digitalWrite(pin, LOW); pinMode(pin, OUTPUT); digitalWrite(pin, LOW); break;
-        case PinMode::High:     digitalWrite(pin, HIGH); pinMode(pin, OUTPUT); digitalWrite(pin, HIGH); break;
+        case PinMode::Low:      DriveOutput(pin, false); break;
+        case PinMode::High:     DriveOutput(pin, true); break;
         case PinMode::Blink:    pinMode(pin, OUTPUT); digitalWrite(pin, _blinkLevel ? HIGH : LOW); break;
         default: break;
     }
@@ -433,7 +446,7 @@ bool pmDebugClass::runJob()
             return true;
 
         const pmDebug::DeviceType &type = _types[device->type];
-        if(!pmDebugLogic::OutputWriteAllowed(_active, type.write != nullptr, job.output, type.outputCount, job.value, type.outputMax))
+        if(!pmDebugLogic::OutputWriteAllowed(debugReady(), type.write != nullptr, job.output, type.outputCount, job.value, type.outputMax))
             return true;
 
         wire = _buses[job.bus].wire;
@@ -653,11 +666,21 @@ bool pmDebugClass::runRead(uint32_t now)
         if(index < _devices.size())
         {
             I2CDevice &device = _devices[index];
-            if(device.type < 0 || !device.inScan)
+
+            // The page may change the type at any moment: take one look
+            int typeIndex;
+            bool handPicked;
+            {
+                pmLockGuard guard(_lock);
+                typeIndex = device.type;
+                handPicked = device.handPicked;
+            }
+
+            if(typeIndex < 0 || !device.inScan)
                 continue;
 
-            const pmDebug::DeviceType &type = _types[device.type];
-            if(!_active && !type.readableWhileRunning)
+            const pmDebug::DeviceType type = _types[typeIndex];
+            if(!pmDebugLogic::ReadAllowed(debugReady(), type.readableWhileRunning, handPicked, type.safeToGuess))
                 continue;
 
             bool due = !device.everRead
@@ -667,7 +690,7 @@ bool pmDebugClass::runRead(uint32_t now)
                 continue;
 
             pmDebug::Reading reading;
-            reading.ok = type.read(*_buses[device.bus].wire, device.address, _active, reading);
+            reading.ok = type.read(*_buses[device.bus].wire, device.address, debugReady(), reading);
 
             pmLockGuard guard(_lock);
             device.reading = reading.ok ? reading : pmDebug::Reading();   // no old values for a silent device
@@ -679,7 +702,7 @@ bool pmDebugClass::runRead(uint32_t now)
         }
 
         SpiDevice &device = _spi[index - _devices.size()];
-        if(!device.read || (!_active && !device.readableWhileRunning))
+        if(!device.read || (!debugReady() && !device.readableWhileRunning))
             continue;
 
         bool due = !device.everRead
@@ -721,7 +744,7 @@ bool pmDebugClass::pinSwitchable(int pin) const
         }
     }
 
-    return pmDebugLogic::PinSwitchable(_active,
+    return pmDebugLogic::PinSwitchable(debugReady(),
                                        pmDebugGpio::ValidOutput(pin),
                                        pmDebugGpio::Reserved(pin) || pmDebugGpio::Usb(pin),
                                        pmDebugGpio::OwnedByPeripheral(pin),
@@ -738,7 +761,12 @@ void pmDebugClass::FillState(JsonDocument &doc)
 
     static const char *modeNames[] = {"", "in", "pullup", "pulldown", "low", "high", "blink"};
 
+    // Without Loop() nothing is scanned or read; the page says so
+    bool loopRunning = _looped && (millis() - _lastLoop.load()) < 2000UL;
+
     doc["mode"] = _active ? "debug" : "normal";
+    doc["modeSupported"] = _modeEnabled;
+    doc["loopRunning"] = loopRunning;
 
     JsonArray buses = doc["buses"].to<JsonArray>();
     for(size_t b = 0; b < _buses.size(); b++)
@@ -751,7 +779,7 @@ void pmDebugClass::FillState(JsonDocument &doc)
         busJson["sda"] = bus.sda;
         busJson["scl"] = bus.scl;
         busJson["frequency"] = bus.frequency;
-        busJson["scanning"] = bus.scanning || bus.scanRequested;
+        busJson["scanning"] = bus.scanning || (bus.scanRequested && loopRunning);
         busJson["scanned"] = bus.scanned;
         busJson["failed"] = bus.failed;
 
@@ -779,7 +807,8 @@ void pmDebugClass::FillState(JsonDocument &doc)
                     ? stateName(pmDebugLogic::GetDeviceState(device.expected, device.inScan, device.lastReadOk))
                     : "pending";
 
-                deviceJson["readable"] = type != nullptr && (_active || type->readableWhileRunning);
+                deviceJson["readable"] = type != nullptr
+                    && pmDebugLogic::ReadAllowed(debugReady(), type->readableWhileRunning, device.handPicked, type->safeToGuess);
 
                 // The type of a device the application registered with a
                 // type the catalogue knows is not up for discussion
@@ -793,10 +822,15 @@ void pmDebugClass::FillState(JsonDocument &doc)
 
                         bool listed = false;
                         for(JsonVariant existing : candidates)
-                            listed = listed || existing.as<String>() == candidate.name;
+                            listed = listed || existing["name"].as<String>() == candidate.name;
 
-                        if(!listed)
-                            candidates.add(candidate.name);
+                        if(listed)
+                            continue;
+
+                        // safe: trying this type sends nothing to the device
+                        JsonObject entry = candidates.add<JsonObject>();
+                        entry["name"] = candidate.name;
+                        entry["safe"] = candidate.safeToGuess;
                     }
 
                     JsonArray hints = deviceJson["hints"].to<JsonArray>();
@@ -833,7 +867,7 @@ void pmDebugClass::FillState(JsonDocument &doc)
         JsonObject deviceJson = spi.add<JsonObject>();
         deviceJson["name"] = device.name;
         deviceJson["software"] = device.softwareSpi;
-        deviceJson["readable"] = (bool)device.read && (_active || device.readableWhileRunning);
+        deviceJson["readable"] = (bool)device.read && (debugReady() || device.readableWhileRunning);
         deviceJson["hasRead"] = (bool)device.read;
 
         JsonArray pins = deviceJson["pins"].to<JsonArray>();
@@ -939,6 +973,7 @@ String pmDebugClass::Command(const String &action, const std::function<String(co
         }
 
         device->type = type;
+        device->handPicked = type >= 0;
         device->typeName = type >= 0 ? name : (device->expected ? device->typeName : String(""));
         device->reading = pmDebug::Reading();
         device->everRead = false;
@@ -948,7 +983,7 @@ String pmDebugClass::Command(const String &action, const std::function<String(co
 
     if(action == "pin")
     {
-        if(!_active)
+        if(!debugReady())
             return "pins can only be switched in debug mode";
 
         long pin;
@@ -983,7 +1018,7 @@ String pmDebugClass::Command(const String &action, const std::function<String(co
 
     if(action == "out")
     {
-        if(!_active)
+        if(!debugReady())
             return "outputs can only be set in debug mode";
 
         long busIndex, address, output, value;
@@ -1004,7 +1039,7 @@ String pmDebugClass::Command(const String &action, const std::function<String(co
             return "the device does not answer";
 
         const pmDebug::DeviceType &type = _types[device->type];
-        if(!pmDebugLogic::OutputWriteAllowed(_active, type.write != nullptr, (uint8_t)output, type.outputCount, (uint32_t)value, type.outputMax))
+        if(!pmDebugLogic::OutputWriteAllowed(debugReady(), type.write != nullptr, (uint8_t)output, type.outputCount, (uint32_t)value, type.outputMax))
             return "this output cannot be set to this value";
 
         if(_jobs.size() >= MAX_JOBS)

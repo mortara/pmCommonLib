@@ -156,7 +156,7 @@ namespace
         const uint8_t startTemperature[2] = {0xF4, 0x2E};
         if(!writeBytes(wire, address, startTemperature, 2))
             return false;
-        delay(5);
+        delay(6);   // a conversion takes up to 4.5 ms, delay() may return a tick early
 
         uint8_t result[2];
         if(!readRegisters(wire, address, 0xF6, result, 2))
@@ -167,7 +167,7 @@ namespace
         const uint8_t startPressure[2] = {0xF4, 0x34};
         if(!writeBytes(wire, address, startPressure, 2))
             return false;
-        delay(5);
+        delay(6);   // a conversion takes up to 4.5 ms, delay() may return a tick early
 
         if(!readRegisters(wire, address, 0xF6, result, 2))
             return false;
@@ -297,14 +297,14 @@ namespace pmDebug
     const std::vector<DeviceType> &BuiltinTypes()
     {
         static const std::vector<DeviceType> types = {
-            // name       first last  running  identify        read          outputs max   write
-            {"PCF8574",   0x20, 0x27, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write},
-            {"PCF8574A",  0x38, 0x3F, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write},
+            // name       first last  running  identify        read          outputs max   write         safeToGuess
+            {"PCF8574",   0x20, 0x27, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write, true},
+            {"PCF8574A",  0x38, 0x3F, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write, true},
             {"MCP23017",  0x20, 0x27, true,    nullptr,        mcp23017Read, 0,      0,    nullptr},
             {"INA219",    0x40, 0x4F, true,    nullptr,        ina219Read,   0,      0,    nullptr},
             {"BMP180",    0x77, 0x77, false,   bmp180Identify, bmp180Read,   0,      0,    nullptr},
             {"DS3231",    0x68, 0x68, true,    nullptr,        ds3231Read,   0,      0,    nullptr},
-            {"MCP4728",   0x60, 0x67, true,    nullptr,        mcp4728Read,  4,      4095, mcp4728Write},
+            {"MCP4728",   0x60, 0x67, true,    nullptr,        mcp4728Read,  4,      4095, mcp4728Write, true},
             {"Si47xx",    0x11, 0x11, false,   nullptr,        si47xxRead,   0,      0,    nullptr},
             {"Si47xx",    0x63, 0x63, false,   nullptr,        si47xxRead,   0,      0,    nullptr},
         };

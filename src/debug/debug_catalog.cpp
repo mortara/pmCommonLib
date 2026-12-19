@@ -184,6 +184,13 @@ namespace
         reading.Add("Chip ID", hexByte(id) + (id == 0x55 ? "" : " (not a BMP180)"));
         reading.Add("Temperature", String(r.temperatureTenths / 10.0f, 1), "C");
         reading.Add("Pressure", String(r.pressurePa / 100.0f, 1), "hPa");
+
+        // What the chip delivered, to check the numbers above by hand
+        reading.Add("Raw", "UT " + String(ut) + ", UP " + String(up));
+        String calibration;
+        for(int index = 0; index < 11; index++)
+            calibration += (index > 0 ? " " : "") + String(index == 3 || index == 4 || index == 5 ? (int32_t)word(index) : (int32_t)(int16_t)word(index));
+        reading.Add("Calibration", calibration);
         return true;
     }
 

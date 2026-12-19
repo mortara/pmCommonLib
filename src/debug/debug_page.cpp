@@ -337,12 +337,15 @@ static void handleDebugState(AsyncWebServerRequest *request)
     pmCommonLib.Debug.FillState(doc);
     doc["lastHandlerMs"] = lastSendMs;
 
-    // The stream's buffer in its final size. Left at its default it grows by
-    // one byte per byte written: thousands of reallocations for one answer,
-    // seconds long, and every other task waits for the heap meanwhile.
-    AsyncResponseStream *response = request->beginResponseStream("application/json", measureJson(doc) + 1);
+    // Into a string of the right size, not into an AsyncResponseStream: that
+    // one takes the text byte by byte, which made one answer last seconds
+    // (growing buffer) or a third of a second (buffer of the right size).
+    String body;
+    body.reserve(measureJson(doc) + 1);
+    serializeJson(doc, body);
+
+    AsyncWebServerResponse *response = request->beginResponse(200, "application/json", body);
     response->addHeader("Cache-Control", "no-store");
-    serializeJson(doc, *response);
     lastSendMs = millis() - started;
     request->send(response);
 }

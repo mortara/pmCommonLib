@@ -19,6 +19,7 @@ pmCommonLib streamlines the development of ESP-based projects by providing ready
 - 📊 **Web Serial** - Browser-based serial monitor for remote debugging
 - 🔧 **Settings Handler** - Dynamic web-based settings configuration
 - 🔌 **I2C Support** - I2C device management with built-in scanner
+- 🔍 **Debug Page** - Live view of I2C/SPI devices and all GPIO pins, with a debug mode for testing hardware (ESP32)
 - 📝 **Logging System** - Comprehensive logging with multiple output options
 - 🔒 **Password Protection** - One device password for web interface, WebSerial, OTA and the setup access point
 - 🎯 **Modular Design** - Enable/disable modules as needed to save resources
@@ -433,6 +434,63 @@ myDevice.write(0x01, 0xFF);
 
 ---
 
+### Debug Page
+
+*ESP32 only.* A tab "Debug" next to "Status" that shows what is connected to the device and what it is doing:
+
+- every I2C device on the buses the application registered, with live data for the types the catalogue knows (PCF8574/PCF8574A, MCP23017, INA219, BMP180, DS3231, MCP4728, Si47xx). Devices the application did not register are listed too; the page suggests the types that can have that address.
+- the SPI devices the application registered. SPI has no addresses, so they cannot be found.
+- every GPIO pin of the chip: what uses it (as the Arduino core knows it), direction and level.
+
+Values that changed since the last poll are highlighted, which is handy for telling several identical port expanders apart: press a button and watch which bit flips.
+
+**Two modes.** In *normal operation* the application runs and the page only looks: pin levels and the device types that are safe to read next to a running driver. Nothing is written. *Debug mode* is entered from the page and lasts for one start (any further restart, also by a crash or the watchdog, returns to normal operation). The application leaves its own hardware setup out, the library owns buses and pins: all devices can be read, outputs of devices and free pins can be set after ticking "Allow writing". Flash, USB and bus pins, pins of registered devices and pins the application locks can never be switched.
+
+```cpp
+void setup() {
+    // What the device consists of. Before pmCommonLib.Setup().
+    auto &debug = pmCommonLib.Debug;
+    int bus = debug.AddI2CBus("Bus 1", Wire, SDA_PIN, SCL_PIN, 100000);
+    debug.AddI2CDevice(bus, 0x20, "PCF8574", "Buttons", {"Up", "Down", "Ok"});   // labels: pin 0 first
+    debug.AddI2CDevice(bus, 0x40, "INA219", "Supply");
+    debug.AddSpiDevice("Display", SCK_PIN, -1, MOSI_PIN, CS_PIN, {{"Reset", RESET_PIN}});
+    debug.NamePin(RELAY_PIN, "Relay", true);          // true: never switchable from the page
+
+    // Only if the application supports debug mode (the Active() check below):
+    debug.EnableDebugMode();
+    debug.SetSafeState([]() { pmDebugClass::DriveOutput(RELAY_PIN, false); });   // relay off
+
+    pmCommonLib.Setup();
+
+    if(pmCommonLib.Debug.Active())
+        pmCommonLib.Debug.StartHardware();   // debug mode: safe state, buses, prepare functions
+    else
+        setupMyHardware();
+
+    pmCommonLib.Start();
+}
+
+void loop() {
+    pmCommonLib.Loop();
+    pmCommonLib.Debug.Loop();                // from the task that owns the buses
+
+    if(!pmCommonLib.Debug.Active())
+        runMyApplication();
+}
+```
+
+Notes:
+
+- `Debug.Loop()` is the only place that touches buses and pins. Call it from the task your own drivers run in; the web server answers from another task and only reads what `Loop()` collected. It does nothing while nobody has the page open, reads one device per call and each device at most twice a second.
+- Without any registration the tab still shows the GPIO table. Debug mode is only offered after `EnableDebugMode()`.
+- In debug mode, after "Allow writing", the page sets outputs: pins of port expanders by clicking them, DAC channels with a slider. A PCF8574 does not know which of its pins are outputs, so the application says so with `SetOutputs(bus, address, mask)`; all other pins of a registered expander are taken for inputs and stay released. Devices that are not registered can be switched freely.
+- A hardware switch or jumper can choose debug mode: the application reads it itself and calls `ForceDebugMode("reason")` before `Setup()`. The page then shows the reason and does not offer to leave the mode; restarting when the switch changes is up to the application.
+- Use `pmDebugClass::DriveOutput(pin, high)` in the safe state: Arduino's `digitalWrite()` does nothing on a pin that is not an output yet, so "write the level, then `pinMode()`" starts low whatever was written.
+- A device the application did not register gets its type from the page. A guess can be wrong, and reading most types starts by sending a register number, which another kind of device takes as a command. Such types are only read in debug mode, after a warning; PCF8574 and MCP4728 are read by fetching bytes only and are safe to try.
+- `AddI2CDevice()` and `AddSpiDevice()` take an optional `prepare` function that runs once in debug mode before the device is read (release a reset line, start the SPI bus). `AddSpiDevice()` also takes a `read` function that returns what the page shows for the device.
+- Own device types: `pmCommonLib.Debug.AddDeviceType()` with a `pmDebug::DeviceType` (see `src/debug/debug_types.hpp`). `readableWhileRunning` says whether the type may be read in normal operation.
+- Applications can test for the feature with `#ifdef PMCOMMONLIB_HAS_DEBUG`.
+- The conversions are tested on the PC: `pio test -e native`.
 ### Logging System
 
 Comprehensive logging functionality with multiple output targets.

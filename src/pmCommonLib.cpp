@@ -8,6 +8,11 @@ void pmCommonLibClass::Setup(bool mqtt, bool webserial, bool ota, bool general)
     ConfigHandler.Setup();
     pmLogging.Setup();
 
+    // Needs the file system: is this a start in debug mode?
+    #ifdef PMCOMMONLIB_HAS_DEBUG
+    Debug.Setup();
+    #endif
+
     // Before the WiFi manager: it may open the setup access point right away.
     Security.Setup();
 
@@ -50,6 +55,10 @@ void pmCommonLibClass::Start()
         Settings.Begin();
 
     ConfigHandler.Begin();
+
+    #ifdef PMCOMMONLIB_HAS_DEBUG
+    Debug.Begin();
+    #endif
     WiFiManager.Begin();
     pmLogging.Begin();
 

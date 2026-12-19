@@ -18,13 +18,22 @@
 #include "Webserver/webserver.hpp"
 #include "security/security.hpp"
 
+#if defined(ESP32)
+#include "debug/debug.hpp"
+#endif
+
 #ifndef PMCOMMONLIB_H
 #define PMCOMMONLIB_H
 
 // Lets applications check at compile time what this version offers.
 #define PMCOMMONLIB_VERSION_MAJOR 1
-#define PMCOMMONLIB_VERSION_MINOR 1
+#define PMCOMMONLIB_VERSION_MINOR 2
 #define PMCOMMONLIB_HAS_SECURITY 1
+
+// The debug page (pmCommonLib.Debug) exists on the ESP32 only
+#if defined(ESP32)
+#define PMCOMMONLIB_HAS_DEBUG 1
+#endif
 
 class pmCommonLibClass
 {
@@ -34,6 +43,10 @@ class pmCommonLibClass
         pmConfigHandler ConfigHandler;
         pmSettingsClass Settings;
         pmSecurityClass Security;
+
+        #ifdef PMCOMMONLIB_HAS_DEBUG
+        pmDebugClass Debug;
+        #endif
 
         #ifndef PMCOMMONNOMQTT
         MQTTConnectorClass MQTTConnector;

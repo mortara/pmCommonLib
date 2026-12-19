@@ -68,7 +68,12 @@ void OTAHandlerClass::onEnd()
 
 void OTAHandlerClass::onProgress(unsigned int progress, unsigned int total)
 {
-    int perc = (progress / (total / 100));
+    if(total < 100)
+        return;
+
+    // Steps of ten: a line per percent fills the logfile and costs flash
+    // writes in the middle of the update.
+    int perc = (progress / (total / 100)) / 10 * 10;
 
     if(perc != last_perc)
     {

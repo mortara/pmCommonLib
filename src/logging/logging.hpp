@@ -14,8 +14,19 @@
 // written to the logfile in one go, at the latest after this time.
 #define LOGFILE_FLUSH_INTERVAL_MS 1000UL
 // Upper limit for the collected lines. Whatever does not fit is dropped
-// from the logfile (serial and WebSerial still get it).
+// from the logfile (serial and WebSerial still get it); the logfile then
+// gets a line saying how many were dropped.
 #define LOGFILE_BUFFER_MAX 4096U
+// A burst of lines is written right away once this much has been collected,
+// so the buffer does not run full between two regular flushes.
+#define LOGFILE_BUFFER_FLUSH_AT (LOGFILE_BUFFER_MAX / 2U)
+// During startup (before the first Loop()) the lines are written at most
+// this often instead of once per line: every write costs 50-60 ms. A crash
+// or hang in setup() can lose the lines of the last interval. 0 writes
+// every line at once.
+#ifndef LOGFILE_BOOT_FLUSH_INTERVAL_MS
+#define LOGFILE_BOOT_FLUSH_INTERVAL_MS 200UL
+#endif
 
 class pmLoggingClass
 {
@@ -32,6 +43,8 @@ class pmLoggingClass
         size_t _currentLogFileSize = 0;
         String _pending;
         unsigned long _lastFlush = 0;
+        // Lines that did not fit into the buffer since the last one that did
+        unsigned int _dropped = 0;
 
         String logFileName(int index);
         void rotateLogFiles();

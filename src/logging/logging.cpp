@@ -28,6 +28,8 @@ void pmLoggingClass::Log(const char *text, bool newline, bool towebserial, bool 
     if(text == nullptr)
         text = "";
 
+    bool flushNow = false;
+
     {
         // Several tasks log at the same time; without the lock their output
         // gets mixed up and the line bookkeeping breaks.
@@ -52,12 +54,24 @@ void pmLoggingClass::Log(const char *text, bool newline, bool towebserial, bool 
         }
 
         writeToLogFile(text, newline);
+
+        if(_fileLoggingReady && _pending.length() > 0)
+        {
+            // A burst of lines must not wait for the next regular flush, or
+            // the buffer runs full and lines get lost.
+            if(_pending.length() >= LOGFILE_BUFFER_FLUSH_AT)
+                flushNow = true;
+
+            // During startup the lines go to the logfile quickly, so a crash
+            // in setup() still leaves a boot log.
+            if(!_buffered && millis() - _lastFlush >= LOGFILE_BOOT_FLUSH_INTERVAL_MS)
+                flushNow = true;
+        }
     }
 
-    // During startup every line goes straight to the logfile, so a crash in
-    // setup() still leaves a complete boot log. Flush() takes the locks in
-    // its own order, so it must run after _lock is released.
-    if(!_buffered && _fileLoggingReady)
+    // Flush() takes the locks in its own order, so it must run after _lock
+    // is released.
+    if(flushNow)
         Flush();
 }
 
@@ -152,17 +166,31 @@ void pmLoggingClass::writeToLogFile(const char *text, bool newline)
 
     String line;
     if(_atLineStart)
-        line = "[" + String(millis()) + "] ";
+    {
+        // Make a gap in the logfile visible instead of hiding it.
+        if(_dropped > 0)
+            line = "[" + String(millis()) + "] " + String(_dropped) + " log line(s) dropped, buffer was full\r\n";
+
+        line += "[" + String(millis()) + "] ";
+    }
 
     line += text;
 
     if(newline)
         line += "\r\n";
 
+    bool startsLine = _atLineStart;
     _atLineStart = newline;
 
     if(_pending.length() + line.length() > LOGFILE_BUFFER_MAX)
+    {
+        if(startsLine)
+            _dropped++;
         return;
+    }
+
+    if(startsLine)
+        _dropped = 0;
 
     _pending += line;
     _currentLogFileSize += line.length();

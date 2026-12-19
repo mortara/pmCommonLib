@@ -1,0 +1,374 @@
+#if defined(ESP32)
+
+#include "debug.hpp"
+#include "../pmCommonLib.hpp"
+
+// The page is drawn by the script from /api/debug/state. Everything that
+// comes from the device is put in as text (textContent), never as HTML.
+static const char DEBUG_PAGE[] PROGMEM = R"HTML(
+<style>
+.dbg h3{margin-top:28px}
+.dbg table{width:100%;border-collapse:collapse;font-size:.9rem}
+.dbg th{text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:#555;padding:6px 10px 6px 0;border-bottom:2px solid #ddd}
+.dbg td{padding:6px 10px 6px 0;border-bottom:1px solid #eee;vertical-align:top}
+.dbg .mono{font-family:ui-monospace,Consolas,monospace}
+.dbg .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.78rem;font-weight:600;background:#e8eaee;color:#444;margin:0 4px 2px 0}
+.dbg .tag.found{background:#e3f4ea;color:#1b5e3a}
+.dbg .tag.missing,.dbg .tag.noanswer{background:#fdeaea;color:#8a1f1f}
+.dbg .tag.unknown{background:#fff3d6;color:#7a5a00}
+.dbg .tag.warn{background:#fff3d6;color:#7a5a00}
+.dbg .bits{display:inline-grid;grid-auto-flow:column;grid-template-rows:auto auto auto;gap:2px 2px}
+.dbg .bits span{min-width:34px;text-align:center;padding:2px 4px;font-size:.78rem}
+.dbg .bits .n{color:#777}
+.dbg .bits .b{font-family:ui-monospace,Consolas,monospace;font-weight:700;border-radius:3px;background:#eef0f3}
+.dbg .bits .b.on{background:#034078;color:#fff}
+.dbg .bits .b.set{cursor:pointer;outline:1px dashed #1282A2}
+.dbg .bits .l{color:#034078;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbg .chg{box-shadow:0 0 0 3px #f5a623}
+.dbg .lvl{display:inline-block;min-width:22px;text-align:center;border-radius:3px;font-weight:700;background:#eef0f3}
+.dbg .lvl.on{background:#034078;color:#fff}
+.dbg .kv{display:grid;grid-template-columns:auto auto;gap:2px 14px;justify-content:start}
+.dbg .kv .k{color:#555}
+.dbg .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:8px}
+.dbg button{padding:6px 14px;font-size:.85rem}
+.dbg select,.dbg input[type=number]{width:auto;padding:4px 8px;font-size:.85rem}
+.dbg .muted{color:#777;font-size:.85rem}
+.dbg .scroll{overflow-x:auto}
+#dbgError{display:none}
+</style>
+<div class="dbg">
+<div id="dbgError" class="notice error"></div>
+<div id="dbgRoot"><p class="muted">Loading ...</p></div>
+</div>
+<script>
+(function(){
+var root=document.getElementById('dbgRoot'),errorBox=document.getElementById('dbgError');
+var previous={},current={},allowWrite=false,restarting=false,timer=null;
+
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined&&text!==null)e.textContent=text;return e;}
+function hex(n){return '0x'+(n<16?'0':'')+n.toString(16).toUpperCase();}
+function showError(text){errorBox.textContent=text||'';errorBox.style.display=text?'block':'none';}
+
+// Marks an element when its value differs from the last poll
+function track(key,value,element){
+  current[key]=value;
+  if(previous.hasOwnProperty(key)&&previous[key]!==value)element.classList.add('chg');
+  return element;
+}
+
+function send(params){
+  var body=Object.keys(params).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(params[k]);}).join('&');
+  return fetch('/api/debug/cmd',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
+    .then(function(r){return r.text().then(function(t){if(!r.ok)throw new Error(t||('HTTP '+r.status));showError('');});})
+    .catch(function(e){showError(e.message);});
+}
+
+function button(text,onclick,cls){var b=el('button',cls,text);b.type='button';b.onclick=onclick;return b;}
+
+function renderReading(reading,device,key,outputs,busIndex){
+  var box=el('div');
+  if(!reading.ok){box.appendChild(el('span','tag noanswer','no answer'));return box;}
+
+  if(reading.bitCount){
+    var grid=el('div','bits');
+    var canSet=allowWrite&&outputs&&busIndex!==null;
+    for(var bit=reading.bitCount-1;bit>=0;bit--){
+      (function(bit){
+        var on=(reading.bits>>>bit)&1;
+        grid.appendChild(el('span','n','P'+bit));
+        var cell=track(key+'/b'+bit,on,el('span','b'+(on?' on':'')+(canSet?' set':''),String(on)));
+        if(canSet){cell.title='Click to set this pin to '+(on?0:1);cell.onclick=function(){send({a:'out',bus:busIndex,addr:device.address,output:bit,value:on?0:1}).then(poll);};}
+        grid.appendChild(cell);
+        var label=(device.labels&&device.labels[bit])||'';
+        var l=el('span','l',label);l.title=label;grid.appendChild(l);
+      })(bit);
+    }
+    box.appendChild(grid);
+    return box;
+  }
+
+  var kv=el('div','kv');
+  (reading.values||[]).forEach(function(value,index){
+    kv.appendChild(el('span','k',value.l));
+    var v=track(key+'/v'+index,value.v,el('span','mono',value.v+(value.u?' '+value.u:'')));
+    kv.appendChild(v);
+  });
+  box.appendChild(kv);
+
+  if(allowWrite&&outputs&&busIndex!==null){
+    var bar=el('div','bar');
+    var which=el('select');
+    for(var i=0;i<outputs.count;i++){var o=el('option',null,'Output '+i);o.value=i;which.appendChild(o);}
+    var number=el('input');number.type='number';number.min=0;number.max=outputs.max;number.value=0;
+    bar.appendChild(which);bar.appendChild(number);
+    bar.appendChild(button('Set',function(){send({a:'out',bus:busIndex,addr:device.address,output:which.value,value:number.value}).then(poll);}));
+    bar.appendChild(el('span','muted','0 .. '+outputs.max));
+    box.appendChild(bar);
+  }
+  return box;
+}
+
+function renderBus(bus,debug){
+  var box=el('div');
+  box.appendChild(el('h3',null,'I2C: '+(bus.name||('Bus '+bus.index))));
+  var bar=el('div','bar');
+  bar.appendChild(el('span','muted','SDA '+bus.sda+', SCL '+bus.scl+', '+(bus.frequency/1000)+' kHz'));
+  bar.appendChild(button(bus.scanning?'Scanning ...':'Scan again',function(){send({a:'scan',bus:bus.index}).then(poll);}));
+  if(bus.failed)bar.appendChild(el('span','tag missing','the bus does not respond'));
+  box.appendChild(bar);
+
+  if(!bus.devices.length){box.appendChild(el('p','muted',bus.scanned?'Nothing answers on this bus.':'Not scanned yet.'));return box;}
+
+  var wrap=el('div','scroll'),table=el('table'),head=el('tr');
+  ['Address','Name','Type','State','Data'].forEach(function(t){head.appendChild(el('th',null,t));});
+  table.appendChild(head);
+
+  bus.devices.forEach(function(device){
+    var key='i2c/'+bus.index+'/'+device.address,row=el('tr');
+    row.appendChild(el('td','mono',hex(device.address)));
+    row.appendChild(el('td',null,device.name||''));
+
+    var typeCell=el('td');
+    if(device.candidates&&device.candidates.length){
+      var select=el('select');
+      var none=el('option',null,'choose ...');none.value='';select.appendChild(none);
+      device.candidates.forEach(function(name){var o=el('option',null,name);o.value=name;if(device.known&&name===device.type)o.selected=true;select.appendChild(o);});
+      select.onchange=function(){send({a:'type',bus:bus.index,addr:device.address,type:select.value}).then(poll);};
+      typeCell.appendChild(select);
+      if(!device.known&&device.type)typeCell.appendChild(el('div','muted',device.type+' (not in the catalogue)'));
+    }else{
+      typeCell.appendChild(el('span',null,device.type||'?'));
+      if(!device.known&&device.type)typeCell.appendChild(el('div','muted','not in the catalogue'));
+    }
+    if(device.hints&&device.hints.length)typeCell.appendChild(el('div','muted','could also be: '+device.hints.join(', ')));
+    row.appendChild(typeCell);
+
+    var stateCell=el('td');
+    var names={found:'found',missing:'missing',unknown:'not registered',noanswer:'no answer',pending:'...'};
+    stateCell.appendChild(track(key+'/state',device.state,el('span','tag '+device.state,names[device.state]||device.state)));
+    row.appendChild(stateCell);
+
+    var data=el('td');
+    if(device.state==='missing'||device.state==='pending'){}
+    else if(!device.known)data.appendChild(el('span','muted',device.candidates&&device.candidates.length?'Choose a type to see its data.':'No data for this type.'));
+    else if(!device.readable)data.appendChild(el('span','tag warn','debug mode only'));
+    else if(device.reading)data.appendChild(renderReading(device.reading,device,key,debug?device.outputs:null,bus.index));
+    else data.appendChild(el('span','muted','reading ...'));
+    row.appendChild(data);
+
+    table.appendChild(row);
+  });
+
+  wrap.appendChild(table);box.appendChild(wrap);
+  return box;
+}
+
+function renderSpi(list){
+  var box=el('div');
+  box.appendChild(el('h3',null,'SPI'));
+  if(!list.length){box.appendChild(el('p','muted','No SPI devices registered. SPI has no addresses, so devices cannot be found; the application has to register them.'));return box;}
+
+  var wrap=el('div','scroll'),table=el('table'),head=el('tr');
+  ['Name','Pins','Data'].forEach(function(t){head.appendChild(el('th',null,t));});
+  table.appendChild(head);
+
+  list.forEach(function(device,index){
+    var row=el('tr');
+    var name=el('td',null,device.name);
+    if(device.software)name.appendChild(el('div','muted','software SPI'));
+    row.appendChild(name);
+
+    var pins=el('td');
+    device.pins.forEach(function(p){pins.appendChild(el('span','tag',p.name+' '+p.pin));});
+    row.appendChild(pins);
+
+    var data=el('td');
+    if(!device.hasRead)data.appendChild(el('span','muted','This device cannot be read.'));
+    else if(!device.readable)data.appendChild(el('span','tag warn','debug mode only'));
+    else if(device.reading)data.appendChild(renderReading(device.reading,device,'spi/'+index,null,null));
+    else data.appendChild(el('span','muted','reading ...'));
+    row.appendChild(data);
+    table.appendChild(row);
+  });
+
+  wrap.appendChild(table);box.appendChild(wrap);
+  return box;
+}
+
+function renderPins(pins){
+  var box=el('div');
+  box.appendChild(el('h3',null,'GPIO'));
+  var wrap=el('div','scroll'),table=el('table'),head=el('tr');
+  var columns=['Pin','Name','Used by','Direction','Level','Notes'];
+  if(allowWrite)columns.push('Set');
+  columns.forEach(function(t){head.appendChild(el('th',null,t));});
+  table.appendChild(head);
+
+  pins.forEach(function(pin){
+    var key='pin/'+pin.pin,row=el('tr');
+    row.appendChild(el('td','mono',String(pin.pin)));
+    row.appendChild(el('td',null,pin.name||''));
+    row.appendChild(el('td',null,pin.use||''));
+    row.appendChild(el('td',null,{out:'output','in':'input',off:'off'}[pin.dir]||pin.dir));
+
+    var level=el('td');
+    if(pin.level===undefined)level.appendChild(el('span','muted','-'));
+    else level.appendChild(track(key+'/level',pin.level,el('span','lvl'+(pin.level?' on':''),String(pin.level))));
+    row.appendChild(level);
+
+    var notes=el('td');
+    if(pin.reserved)notes.appendChild(el('span','tag missing','flash / reserved'));
+    if(pin.usb)notes.appendChild(el('span','tag missing','USB'));
+    if(pin.strapping)notes.appendChild(el('span','tag warn','boot pin'));
+    if(pin.locked)notes.appendChild(el('span','tag missing','locked'));
+    if(pin.device)notes.appendChild(el('span','tag','belongs to a device'));
+    if(pin.set)notes.appendChild(el('span','tag found','set here: '+pin.set));
+    row.appendChild(notes);
+
+    if(allowWrite){
+      var set=el('td');
+      if(pin.switchable){
+        var select=el('select');
+        [['','set ...'],['in','input'],['pullup','input, pull-up'],['pulldown','input, pull-down'],['low','output low'],['high','output high'],['blink','blink']].forEach(function(o){
+          var option=el('option',null,o[1]);option.value=o[0];select.appendChild(option);});
+        select.onchange=function(){if(select.value)send({a:'pin',pin:pin.pin,v:select.value}).then(poll);};
+        set.appendChild(select);
+      }
+      row.appendChild(set);
+    }
+    table.appendChild(row);
+  });
+
+  wrap.appendChild(table);box.appendChild(wrap);
+  return box;
+}
+
+function renderMode(state){
+  var debug=state.mode==='debug',box=el('div');
+  box.appendChild(el('h3',null,'Mode'));
+  box.appendChild(el('p',null,debug
+    ?'Debug mode: the application is switched off. All devices can be read; outputs and free pins can be set. The next restart returns to normal operation.'
+    :'Normal operation: the application is running. This page only looks: pin levels and the devices that are safe to read next to it.'));
+
+  var bar=el('div','bar');
+  bar.appendChild(button(debug?'Back to normal operation':'Restart in debug mode',function(){
+    var question=debug?'Restart the device in normal operation?':'Restart the device in debug mode? The application stays switched off until the next restart.';
+    if(!confirm(question))return;
+    send({a:'mode',v:debug?'normal':'debug'}).then(function(){
+      if(errorBox.style.display==='block')return;
+      restarting=true;root.textContent='';root.appendChild(el('p','notice','Restarting ... this page reloads in a few seconds.'));
+      setTimeout(function(){location.reload();},12000);
+    });
+  },debug?'':'btn-danger'));
+
+  if(debug){
+    var label=el('label'),box2=el('input');box2.type='checkbox';box2.checked=allowWrite;
+    box2.onchange=function(){allowWrite=box2.checked;poll();};
+    label.appendChild(box2);label.appendChild(document.createTextNode(' Allow writing (set pins and outputs)'));
+    bar.appendChild(label);
+  }
+  box.appendChild(bar);
+  return box;
+}
+
+function render(state){
+  var debug=state.mode==='debug';
+  if(!debug)allowWrite=false;
+  current={};
+  var fragment=document.createDocumentFragment();
+  fragment.appendChild(renderMode(state));
+  if(!state.buses.length)fragment.appendChild(el('p','muted','No I2C buses registered by the application.'));
+  state.buses.forEach(function(bus){fragment.appendChild(renderBus(bus,debug));});
+  fragment.appendChild(renderSpi(state.spi));
+  fragment.appendChild(renderPins(state.pins));
+  root.textContent='';root.appendChild(fragment);
+  previous=current;
+}
+
+// Do not redraw under the user's hands
+function busy(){var a=document.activeElement;return a&&root.contains(a)&&(a.tagName==='SELECT'||(a.tagName==='INPUT'&&a.type==='number'));}
+
+function poll(){
+  if(restarting)return;
+  clearTimeout(timer);
+  fetch('/api/debug/state').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(function(state){if(!busy()&&!restarting)render(state);})
+    .catch(function(){})
+    .then(function(){timer=setTimeout(poll,1000);});
+}
+
+if(window.PM_DEBUG_DEMO)render(window.PM_DEBUG_DEMO);else poll();
+})();
+</script>
+)HTML";
+
+static String debugPage(AsyncWebServerRequest *request)
+{
+    return FPSTR(DEBUG_PAGE);
+}
+
+static void handleDebugState(AsyncWebServerRequest *request)
+{
+    JsonDocument doc;
+    pmCommonLib.Debug.FillState(doc);
+
+    AsyncResponseStream *response = request->beginResponseStream("application/json");
+    response->addHeader("Cache-Control", "no-store");
+    serializeJson(doc, *response);
+    request->send(response);
+}
+
+static void handleDebugCommand(AsyncWebServerRequest *request)
+{
+    // Only the device's own page may send commands
+    if(!pmConfigHandler::SameOrigin(request))
+    {
+        request->send(403, "text/plain", "Forbidden");
+        return;
+    }
+
+    auto param = [request](const char *name) -> String
+    {
+        return request->hasParam(name, true) ? request->getParam(name, true)->value() : String("");
+    };
+
+    String action = param("a");
+
+    if(action == "mode")
+    {
+        String wanted = param("v");
+        if(wanted != "debug" && wanted != "normal")
+        {
+            request->send(400, "text/plain", "unknown mode");
+            return;
+        }
+
+        if(!pmCommonLib.Debug.RequestMode(wanted == "debug"))
+        {
+            request->send(500, "text/plain", "could not store the mode");
+            return;
+        }
+
+        pmLogging.LogLn("Debug: restarting in " + wanted + " mode on user request");
+        pmCommonLib.ConfigHandler.RequestReboot();
+        request->send(200, "text/plain", "ok");
+        return;
+    }
+
+    String error = pmCommonLib.Debug.Command(action, param);
+    if(error.length() > 0)
+        request->send(400, "text/plain", error);
+    else
+        request->send(200, "text/plain", "ok");
+}
+
+void pmDebugClass::Begin()
+{
+    ConfigHTTPRegisterFunction page = debugPage;
+    pmCommonLib.ConfigHandler.RegisterConfigPage("debug", page, page, "Debug", true);
+
+    pmCommonLib.WebServer.RegisterOn("/api/debug/state", handleDebugState);
+    pmCommonLib.WebServer.RegisterOn("/api/debug/cmd", handleDebugCommand, HTTP_POST);
+}
+
+#endif

@@ -1,6 +1,6 @@
 {
   "name": "pmCommonLib",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A collection of classes i regulary use in my projects",
   "keywords": "ESP32, Arduino, PlatformIO, ESP8266",
   "repository":

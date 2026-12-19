@@ -18,6 +18,8 @@ struct ConfigPageDefinition
     String Title;
     ConfigHTTPRegisterFunction GETMethod;
     ConfigHTTPRegisterFunction POSTMethod;
+    // Pages with tables get the full width instead of the narrow form card
+    bool Wide = false;
 };
 
 
@@ -42,7 +44,14 @@ class pmConfigHandler
         bool SaveConfigFile(const char * name, JsonDocument data);
         JsonDocument LoadConfigFile(const char * name);
 
-        void RegisterConfigPage(String name, ConfigHTTPRegisterFunction onGetRequest, ConfigHTTPRegisterFunction onPostRequest, String title = "");
+        void RegisterConfigPage(String name, ConfigHTTPRegisterFunction onGetRequest, ConfigHTTPRegisterFunction onPostRequest, String title = "", bool wide = false);
+
+        // Restarts the device shortly, after the answer to the request went out.
+        void RequestReboot(unsigned long delayMs = 1000UL);
+
+        // False for a request another website made the browser send. Use it
+        // for everything that changes something.
+        static bool SameOrigin(AsyncWebServerRequest *request);
 
         // Shared HTML building blocks so all config pages look and behave the same.
         static String HtmlEscape(const String &in);

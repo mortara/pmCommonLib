@@ -13,6 +13,7 @@ body{margin:0;background:#f0f2f5;color:#222}
 .tabs a.active{background:#f0f2f5;color:#034078;font-weight:600}
 .content{padding:24px 16px}
 .card{max-width:520px;margin:0 auto;background:#fff;border-radius:8px;box-shadow:0 2px 12px rgba(0,0,0,.1);padding:24px 28px}
+.card.wide{max-width:1100px}
 h2{font-size:1.1rem;color:#034078;margin:0 0 20px}
 .form-group{display:flex;flex-direction:column;margin-bottom:16px}
 .form-group label{font-size:.8rem;font-weight:600;color:#555;text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}
@@ -100,7 +101,7 @@ static void handleConfigCSS(AsyncWebServerRequest *request)
 // A page of another website could make the browser of a logged-in user post a
 // form to the device (reboot, new WiFi settings, ...). Browsers name the site
 // a POST comes from in the Origin header; it has to be the device itself.
-static bool sameOrigin(AsyncWebServerRequest *request)
+bool pmConfigHandler::SameOrigin(AsyncWebServerRequest *request)
 {
     if(!request->hasHeader("Origin"))
         return true;
@@ -120,7 +121,7 @@ void handleConfigManagerRoot(AsyncWebServerRequest *request) {
 
     pmLogging.LogLn("Webserver handle request ... " + req);
 
-    if(request->method() != HTTP_GET && !sameOrigin(request))
+    if(request->method() != HTTP_GET && !pmConfigHandler::SameOrigin(request))
     {
         pmLogging.LogLn("Rejected a form that was sent from another website");
         request->send(403, "text/plain", "Forbidden");
@@ -167,7 +168,7 @@ void handleConfigManagerRoot(AsyncWebServerRequest *request) {
                   "<link rel='icon' href='data:,'>"
                   "<link rel='stylesheet' href='/config/style.css'></head><body>"
                   "<div class='topnav'><h1>" + pmConfigHandler::HtmlEscape(device) + "</h1><nav class='tabs'>" + tabs + "</nav></div>"
-                  "<div class='content'><div class='card'><h2>" + pmConfigHandler::HtmlEscape(title) + "</h2>" + content + "</div></div>"
+                  "<div class='content'><div class='card" + String(current->Wide ? " wide" : "") + "'><h2>" + pmConfigHandler::HtmlEscape(title) + "</h2>" + content + "</div></div>"
                   "</body></html>";
 
     request->send(200, "text/html", html);
@@ -383,7 +384,13 @@ JsonDocument pmConfigHandler::LoadConfigFile(const char * name)
     return doc;
 }
 
-void pmConfigHandler::RegisterConfigPage(String name, ConfigHTTPRegisterFunction onGetRequest, ConfigHTTPRegisterFunction onPostRequest, String title)
+void pmConfigHandler::RequestReboot(unsigned long delayMs)
+{
+    unsigned long at = millis() + delayMs;
+    _rebootAt = at != 0 ? at : 1;   // 0 means "no reboot pending"
+}
+
+void pmConfigHandler::RegisterConfigPage(String name, ConfigHTTPRegisterFunction onGetRequest, ConfigHTTPRegisterFunction onPostRequest, String title, bool wide)
 {
     Serial.println("Registering config-page " + name);
 
@@ -392,6 +399,7 @@ void pmConfigHandler::RegisterConfigPage(String name, ConfigHTTPRegisterFunction
     newConfig.Title = title;
     newConfig.GETMethod = onGetRequest;
     newConfig.POSTMethod = onPostRequest;
+    newConfig.Wide = wide;
 
     ConfigPages.push_back(newConfig);
 

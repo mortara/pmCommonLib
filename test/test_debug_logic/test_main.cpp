@@ -205,6 +205,26 @@ void test_debug_mode_never_starts_in_an_application_that_does_not_support_it(voi
     TEST_ASSERT_FALSE(StartInDebugMode(false, false, true));
 }
 
+void test_loop_counts_as_running_shortly_after_it_ran(void)
+{
+    TEST_ASSERT_TRUE(LoopRunning(true, 1000, 900));
+    TEST_ASSERT_FALSE(LoopRunning(true, 5000, 900));
+    TEST_ASSERT_FALSE(LoopRunning(false, 1000, 900));
+}
+
+void test_loop_that_ran_after_the_page_looked_at_the_clock_is_running(void)
+{
+    // The page asks from another task: the loop may run between its look at
+    // the clock and its look at the loop's time stamp
+    TEST_ASSERT_TRUE(LoopRunning(true, 999, 1000));
+    TEST_ASSERT_TRUE(LoopRunning(true, 0xFFFFFFF0u, 0x00000010u));
+}
+
+void test_loop_running_survives_the_millis_overflow(void)
+{
+    TEST_ASSERT_TRUE(LoopRunning(true, 0x00000010u, 0xFFFFFFF0u));
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -234,6 +254,9 @@ int main(int, char **)
     RUN_TEST(test_registered_type_is_read_next_to_the_application);
     RUN_TEST(test_type_that_needs_debug_mode_is_not_read_next_to_the_application);
     RUN_TEST(test_guessed_type_is_only_read_if_reading_sends_nothing);
+    RUN_TEST(test_loop_counts_as_running_shortly_after_it_ran);
+    RUN_TEST(test_loop_that_ran_after_the_page_looked_at_the_clock_is_running);
+    RUN_TEST(test_loop_running_survives_the_millis_overflow);
     RUN_TEST(test_forced_debug_mode_starts_without_the_marker);
     RUN_TEST(test_debug_mode_never_starts_in_an_application_that_does_not_support_it);
     return UNITY_END();

@@ -325,6 +325,7 @@ namespace pmDebug
             {0x48, 0x4F, "LM75"},
             {0x50, 0x57, "AT24Cxx EEPROM"},
             {0x57, 0x57, "AT24C32 on a DS3231 board"},
+            {0x58, 0x5F, "serial number of an AT24CSxx EEPROM (the EEPROM itself is 8 lower)"},
             {0x5A, 0x5A, "MPR121 / CCS811 / MLX90614"},
             {0x68, 0x69, "MPU6050 / DS1307"},
             {0x70, 0x77, "HT16K33 / TCA9548A"},

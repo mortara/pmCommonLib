@@ -768,7 +768,7 @@ void pmDebugClass::FillState(JsonDocument &doc)
     static const char *modeNames[] = {"", "in", "pullup", "pulldown", "low", "high", "blink"};
 
     // Without Loop() nothing is scanned or read; the page says so
-    bool loopRunning = _looped && (millis() - _lastLoop.load()) < 2000UL;
+    bool loopRunning = pmDebugLogic::LoopRunning(_looped, millis(), _lastLoop.load());
 
     doc["mode"] = _active ? "debug" : "normal";
     doc["modeSupported"] = _modeEnabled;

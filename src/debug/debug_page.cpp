@@ -159,7 +159,7 @@ function renderBus(bus,debug){
 
     var data=el('td');
     if(device.state==='missing'||device.state==='pending'){}
-    else if(!device.known)data.appendChild(el('span','muted',device.candidates&&device.candidates.length?'Choose a type to see its data.':'No data for this type.'));
+    else if(!device.known)data.appendChild(el('span','muted',device.candidates&&device.candidates.length?'Choose a type to see its data.':(device.type?'Known by name only, the library cannot read it.':'Something answers here, the library does not know what.')));
     else if(!device.readable)data.appendChild(el('span','tag warn','debug mode only'));
     else if(device.reading)data.appendChild(renderReading(device.reading,device,key,debug?device.outputs:null,bus.index));
     else data.appendChild(el('span','muted','reading ...'));

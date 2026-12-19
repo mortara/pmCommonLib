@@ -203,6 +203,17 @@ namespace pmDebugLogic
         return (now - lastPoll) < PAGE_OPEN_MS && (now - lastRead) >= READ_INTERVAL_MS;
     }
 
+    // Is the application calling Loop()? Asked from the web task, while the
+    // loop runs in another one: the loop's time stamp may be newer than the
+    // clock value the caller took a moment earlier. That is "just ran", not
+    // "four billion milliseconds ago".
+    const int32_t LOOP_ALIVE_MS = 2000;
+
+    inline bool LoopRunning(bool looped, uint32_t now, uint32_t lastLoop)
+    {
+        return looped && (int32_t)(now - lastLoop) < LOOP_ALIVE_MS;
+    }
+
     // Does this start run in debug mode? Either the page left its marker for
     // one start (and it could be removed), or the application forces it, with
     // a hardware switch for example. Never in an application that does not

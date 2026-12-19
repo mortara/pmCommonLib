@@ -72,17 +72,13 @@ namespace
     }
 
     // A pin written 1 is an input with a weak pull-up, written 0 it pulls low
-    bool pcf8574Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value)
+    bool pcf8574Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t outputMask)
     {
         uint8_t state;
         if(!readBytes(wire, address, &state, 1))
             return false;
 
-        if(value)
-            state |= (uint8_t)(1 << output);
-        else
-            state &= (uint8_t)~(1 << output);
-
+        state = pmDebugLogic::Pcf8574Byte(state, output, value != 0, outputMask);
         return writeBytes(wire, address, &state, 1);
     }
 
@@ -230,14 +226,18 @@ namespace
 
         static const char *names[4] = {"Channel A", "Channel B", "Channel C", "Channel D"};
         for(uint8_t channel = 0; channel < 4; channel++)
-            reading.Add(names[channel], String(pmDebugLogic::Mcp4728ChannelValue(data, channel)), "of 4095");
+        {
+            uint16_t value = pmDebugLogic::Mcp4728ChannelValue(data, channel);
+            reading.Add(names[channel], String(value), "of 4095");
+            reading.outputs.push_back(value);
+        }
 
         return true;
     }
 
     // Multi-write of one channel. Reference voltage, power-down and gain
     // stay as they are.
-    bool mcp4728Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value)
+    bool mcp4728Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t)
     {
         uint8_t data[24];
         if(!readBytes(wire, address, data, 24))
@@ -311,9 +311,9 @@ namespace pmDebug
     const std::vector<DeviceType> &BuiltinTypes()
     {
         static const std::vector<DeviceType> types = {
-            // name       first last  running  identify        read          outputs max   write         safeToGuess
-            {"PCF8574",   0x20, 0x27, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write, true},
-            {"PCF8574A",  0x38, 0x3F, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write, true},
+            // name       first last  running  identify        read          outputs max   write         safeToGuess, bidirectional
+            {"PCF8574",   0x20, 0x27, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write, true, true},
+            {"PCF8574A",  0x38, 0x3F, true,    nullptr,        pcf8574Read,  8,      1,    pcf8574Write, true, true},
             {"MCP23017",  0x20, 0x27, true,    nullptr,        mcp23017Read, 0,      0,    nullptr},
             {"INA219",    0x40, 0x4F, true,    nullptr,        ina219Read,   0,      0,    nullptr},
             {"BMP180",    0x77, 0x77, false,   bmp180Identify, bmp180Read,   0,      0,    nullptr},

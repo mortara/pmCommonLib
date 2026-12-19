@@ -274,10 +274,37 @@ namespace pmDebugLogic
         return debugMode && validOutputPin && !reserved && !ownedByPeripheral && !lockedByApp && !ownedByDevice;
     }
 
-    // May the page set this output of a device?
-    inline bool OutputWriteAllowed(bool debugMode, bool typeHasWrite, uint8_t output, uint8_t outputCount, uint32_t value, uint16_t maxValue)
+    // One bit per output of a device, bit 0 is output 0
+    const uint32_t ALL_OUTPUTS = 0xFFFFFFFFu;
+
+    // Which outputs of a device may be set? What the application declared
+    // counts. Without that, the pins of a bidirectional device (a port
+    // expander) the application registered are taken for inputs, and a device
+    // it does not know may be switched: that is how to find out what it is.
+    inline uint32_t OutputMask(bool registered, bool bidirectional, bool declared, uint32_t declaredMask)
     {
-        return debugMode && typeHasWrite && output < outputCount && value <= maxValue;
+        if(declared)
+            return declaredMask;
+
+        return registered && bidirectional ? 0 : ALL_OUTPUTS;
+    }
+
+    // May the page set this output of a device?
+    inline bool OutputWriteAllowed(bool debugMode, bool typeHasWrite, uint8_t output, uint8_t outputCount, uint32_t value, uint16_t maxValue, uint32_t outputMask)
+    {
+        bool declared = output < 32 ? ((outputMask >> output) & 1) != 0 : outputMask == ALL_OUTPUTS;
+        return debugMode && typeHasWrite && declared && output < outputCount && value <= maxValue;
+    }
+
+    // New port byte of a PCF8574 when one output changes. level is what the
+    // pins read now. Pins that are no outputs are always written 1: that
+    // releases them. Writing back the 0 of a button that is being pressed
+    // would hold the pin low after the button is let go.
+    inline uint8_t Pcf8574Byte(uint8_t level, uint8_t output, bool high, uint32_t outputMask)
+    {
+        uint8_t bit = (uint8_t)(1u << (output & 7));
+        uint8_t value = high ? (uint8_t)(level | bit) : (uint8_t)(level & ~bit);
+        return (uint8_t)(value | (uint8_t)~outputMask);
     }
 }
 

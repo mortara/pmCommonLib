@@ -27,6 +27,10 @@ namespace pmDebug
         uint32_t bits = 0;
         std::vector<Value> values;
 
+        // Current value of each output, for types whose outputs are numbers.
+        // values[n] then belongs to output n.
+        std::vector<uint16_t> outputs;
+
         void Add(const String &label, const String &value, const String &unit = "")
         {
             values.push_back({label, value, unit});
@@ -61,7 +65,9 @@ namespace pmDebug
         // value. 0 and nullptr if there is nothing to set.
         uint8_t outputCount;
         uint16_t outputMax;
-        bool (*write)(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value);
+        // outputMask has a bit for every output the page may set; the other
+        // pins of a port expander are inputs and have to stay that.
+        bool (*write)(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t outputMask);
 
         // True if reading only fetches bytes and sends nothing but the
         // address. Such a type is harmless to try on a device that turns out
@@ -69,6 +75,11 @@ namespace pmDebug
         // guess in debug mode (a register number sent to a port expander
         // would switch its pins).
         bool safeToGuess = false;
+
+        // True if every pin can be an input or an output and the chip does
+        // not know which (PCF8574). The page then only switches pins of a
+        // registered device that were declared with SetOutputs().
+        bool bidirectional = false;
     };
 
     // A device that is only known by name: the page suggests it for an

@@ -160,15 +160,15 @@ void test_pin_is_not_switchable_when_anything_claims_it()
 
 void test_output_write_allowed()
 {
-    TEST_ASSERT_TRUE(OutputWriteAllowed(true, true, 3, 4, 4095, 4095));
+    TEST_ASSERT_TRUE(OutputWriteAllowed(true, true, 3, 4, 4095, 4095, ALL_OUTPUTS));
 }
 
 void test_output_write_rejected()
 {
-    TEST_ASSERT_FALSE(OutputWriteAllowed(false, true, 3, 4, 100, 4095));   // application running
-    TEST_ASSERT_FALSE(OutputWriteAllowed(true,  true, 9, 8, 1, 1));        // no such output
-    TEST_ASSERT_FALSE(OutputWriteAllowed(true,  true, 0, 4, 70000, 4095)); // value too large
-    TEST_ASSERT_FALSE(OutputWriteAllowed(true,  false, 0, 0, 0, 0));       // type cannot write
+    TEST_ASSERT_FALSE(OutputWriteAllowed(false, true, 3, 4, 100, 4095, ALL_OUTPUTS));   // application running
+    TEST_ASSERT_FALSE(OutputWriteAllowed(true,  true, 9, 8, 1, 1, ALL_OUTPUTS));        // no such output
+    TEST_ASSERT_FALSE(OutputWriteAllowed(true,  true, 0, 4, 70000, 4095, ALL_OUTPUTS)); // value too large
+    TEST_ASSERT_FALSE(OutputWriteAllowed(true,  false, 0, 0, 0, 0, ALL_OUTPUTS));       // type cannot write
 }
 
 void test_registered_type_is_read_next_to_the_application()
@@ -249,6 +249,44 @@ void test_recent_max_forgets_an_old_peak(void)
     TEST_ASSERT_EQUAL_UINT32(0, longest.Get(40000));
 }
 
+void test_registered_expander_has_no_outputs_until_the_application_names_them(void)
+{
+    // The pins of a PCF8574 may be buttons: nothing to switch by default
+    TEST_ASSERT_EQUAL_HEX32(0, OutputMask(true, true, false, 0));
+    TEST_ASSERT_EQUAL_HEX32(0x0F, OutputMask(true, true, true, 0x0F));
+}
+
+void test_outputs_of_a_dac_need_no_declaration(void)
+{
+    TEST_ASSERT_EQUAL_HEX32(ALL_OUTPUTS, OutputMask(true, false, false, 0));
+    TEST_ASSERT_EQUAL_HEX32(0x07, OutputMask(true, false, true, 0x07));
+}
+
+void test_unregistered_expander_may_be_switched_to_find_out_what_it_is(void)
+{
+    TEST_ASSERT_EQUAL_HEX32(ALL_OUTPUTS, OutputMask(false, true, false, 0));
+}
+
+void test_only_declared_outputs_can_be_written(void)
+{
+    TEST_ASSERT_TRUE(OutputWriteAllowed(true, true, 1, 8, 1, 1, 0x02));
+    TEST_ASSERT_FALSE(OutputWriteAllowed(true, true, 0, 8, 1, 1, 0x02));
+    TEST_ASSERT_FALSE(OutputWriteAllowed(true, true, 1, 8, 1, 1, 0));
+}
+
+void test_expander_write_changes_one_output(void)
+{
+    TEST_ASSERT_EQUAL_HEX8(0xFB, Pcf8574Byte(0xFF, 2, false, 0xFF));
+    TEST_ASSERT_EQUAL_HEX8(0x04, Pcf8574Byte(0x00, 2, true, 0xFF));
+}
+
+void test_expander_write_keeps_inputs_released(void)
+{
+    // Pin 7 is a button that is pressed right now (reads 0). Written back as
+    // 0 it would stay "pressed" for good; an input is always written as 1.
+    TEST_ASSERT_EQUAL_HEX8(0xF1, Pcf8574Byte(0x73, 1, false, 0x0F));
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -283,6 +321,12 @@ int main(int, char **)
     RUN_TEST(test_loop_running_survives_the_millis_overflow);
     RUN_TEST(test_recent_max_keeps_the_largest_value_of_the_last_seconds);
     RUN_TEST(test_recent_max_forgets_an_old_peak);
+    RUN_TEST(test_registered_expander_has_no_outputs_until_the_application_names_them);
+    RUN_TEST(test_outputs_of_a_dac_need_no_declaration);
+    RUN_TEST(test_unregistered_expander_may_be_switched_to_find_out_what_it_is);
+    RUN_TEST(test_only_declared_outputs_can_be_written);
+    RUN_TEST(test_expander_write_changes_one_output);
+    RUN_TEST(test_expander_write_keeps_inputs_released);
     RUN_TEST(test_forced_debug_mode_starts_without_the_marker);
     RUN_TEST(test_debug_mode_never_starts_in_an_application_that_does_not_support_it);
     return UNITY_END();

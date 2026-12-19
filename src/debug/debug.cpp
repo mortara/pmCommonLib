@@ -206,6 +206,26 @@ void pmDebugClass::AddI2CDevice(int bus, uint8_t address, const char *type, cons
     _typesResolved = false;
 }
 
+void pmDebugClass::SetOutputs(int bus, uint8_t address, uint32_t mask)
+{
+    pmLockGuard guard(_lock);
+
+    I2CDevice *device = findDevice(bus, address);
+    if(device == nullptr)
+    {
+        pmLogging.LogLn("Debug: outputs ignored, no device is registered at address " + String(address));
+        return;
+    }
+
+    device->outputsDeclared = true;
+    device->declaredOutputs = mask;
+}
+
+uint32_t pmDebugClass::outputMask(const I2CDevice &device) const
+{
+    return pmDebugLogic::OutputMask(device.expected, _types[device.type].bidirectional, device.outputsDeclared, device.declaredOutputs);
+}
+
 void pmDebugClass::AddSpiDevice(const char *name, int clk, int miso, int mosi, int cs,
                                 std::initializer_list<SpiPin> extraPins, bool softwareSpi,
                                 std::function<void()> prepare,
@@ -456,7 +476,8 @@ bool pmDebugClass::runJob()
     }
 
     TwoWire *wire = nullptr;
-    bool (*write)(TwoWire &, uint8_t, uint8_t, uint16_t) = nullptr;
+    bool (*write)(TwoWire &, uint8_t, uint8_t, uint16_t, uint32_t) = nullptr;
+    uint32_t mask = 0;
     {
         pmLockGuard guard(_lock);
         I2CDevice *device = findDevice(job.bus, job.address);
@@ -464,14 +485,15 @@ bool pmDebugClass::runJob()
             return true;
 
         const pmDebug::DeviceType &type = _types[device->type];
-        if(!pmDebugLogic::OutputWriteAllowed(debugReady(), type.write != nullptr, job.output, type.outputCount, job.value, type.outputMax))
+        mask = outputMask(*device);
+        if(!pmDebugLogic::OutputWriteAllowed(debugReady(), type.write != nullptr, job.output, type.outputCount, job.value, type.outputMax, mask))
             return true;
 
         wire = _buses[job.bus].wire;
         write = type.write;
     }
 
-    bool ok = write(*wire, job.address, job.output, job.value);
+    bool ok = write(*wire, job.address, job.output, job.value, mask);
     if(!ok)
         pmLogging.LogLn("Debug: writing to device " + String(job.address) + " failed");
 
@@ -892,6 +914,14 @@ void pmDebugClass::FillState(JsonDocument &doc)
                     JsonObject outputs = deviceJson["outputs"].to<JsonObject>();
                     outputs["count"] = type->outputCount;
                     outputs["max"] = type->outputMax;
+                    outputs["mask"] = outputMask(device);
+
+                    if(!device.reading.outputs.empty())
+                    {
+                        JsonArray values = outputs["values"].to<JsonArray>();
+                        for(uint16_t value : device.reading.outputs)
+                            values.add(value);
+                    }
                 }
             }
         }
@@ -1084,7 +1114,7 @@ String pmDebugClass::Command(const String &action, const std::function<String(co
             return "the device does not answer";
 
         const pmDebug::DeviceType &type = _types[device->type];
-        if(!pmDebugLogic::OutputWriteAllowed(debugReady(), type.write != nullptr, (uint8_t)output, type.outputCount, (uint32_t)value, type.outputMax))
+        if(!pmDebugLogic::OutputWriteAllowed(debugReady(), type.write != nullptr, (uint8_t)output, type.outputCount, (uint32_t)value, type.outputMax, outputMask(*device)))
             return "this output cannot be set to this value";
 
         if(_jobs.size() >= MAX_JOBS)

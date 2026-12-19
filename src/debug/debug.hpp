@@ -79,6 +79,12 @@ class pmDebugClass
                           std::initializer_list<const char *> labels = {},
                           std::function<void()> prepare = nullptr);
 
+        // Which outputs of a registered device the page may set in debug
+        // mode, one bit each (0x0F: the first four). Needed for port
+        // expanders, whose pins are otherwise taken for inputs; for other
+        // types it restricts the choice. Call after AddI2CDevice().
+        void SetOutputs(int bus, uint8_t address, uint32_t mask);
+
         // Pins that are not connected are passed as -1. read is optional and
         // returns what the page shows for the device; it runs in the task
         // that calls Loop(), next to a running application only if
@@ -184,6 +190,8 @@ class pmDebugClass
             bool handPicked = false;   // type chosen on the page, may be wrong
             uint32_t lastRead = 0;
             std::vector<String> labels;
+            bool outputsDeclared = false;
+            uint32_t declaredOutputs = 0;
             std::function<void()> prepare;
             pmDebug::Reading reading;
         };
@@ -276,6 +284,7 @@ class pmDebugClass
         void resolveTypes();
         int findType(const String &name, uint8_t address) const;
         I2CDevice *findDevice(int bus, uint8_t address);
+        uint32_t outputMask(const I2CDevice &device) const;   // device.type has to be known
         PinEntry *pinEntry(int pin);
         void claimPin(int pin);
         bool pinSwitchable(int pin) const;

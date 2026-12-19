@@ -32,6 +32,9 @@ static const char DEBUG_PAGE[] PROGMEM = R"HTML(
 .dbg .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:8px}
 .dbg button{padding:6px 14px;font-size:.85rem}
 .dbg select,.dbg input[type=number]{width:auto;padding:4px 8px;font-size:.85rem}
+.dbg .outs{display:grid;grid-template-columns:auto minmax(140px,260px) auto auto;gap:6px 12px;align-items:center;justify-content:start;margin-top:8px}
+.dbg .outs button{padding:3px 8px;margin:0 4px 0 0}.dbg .outs>span{white-space:nowrap}
+.dbg .outs input[type=range]{width:100%;padding:0}
 .dbg .muted{color:#777;font-size:.85rem}
 .dbg .scroll{overflow-x:auto}
 #dbgError{display:none}
@@ -43,7 +46,9 @@ static const char DEBUG_PAGE[] PROGMEM = R"HTML(
 <script>
 (function(){
 var root=document.getElementById('dbgRoot'),errorBox=document.getElementById('dbgError');
-var previous={},current={},allowWrite=false,restarting=false,timer=null,lastState=null,pollFailed=false;
+var previous={},current={},allowWrite=false,restarting=false,timer=null,lastState=null,pollFailed=false,dragging=false;
+
+function isOutput(outputs,index){return index<32?((outputs.mask>>>index)&1)===1:outputs.mask===4294967295;}
 
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined&&text!==null)e.textContent=text;return e;}
 function hex(n){return '0x'+(n<16?'0':'')+n.toString(16).toUpperCase();}
@@ -65,16 +70,43 @@ function send(params){
 
 function button(text,onclick,cls){var b=el('button',cls,text);b.type='button';b.onclick=onclick;return b;}
 
+// One row per output that takes a number: slider, number, start/middle/end
+function renderOutputs(outputs,device,busIndex){
+  var box=el('div','outs');
+  for(var i=0;i<outputs.count;i++)if(isOutput(outputs,i))(function(i){
+    var now=outputs.values&&outputs.values[i]!==undefined?outputs.values[i]:0,sent=0,label=(device.labels&&device.labels[i])||('Output '+i);
+    var slider=el('input'),number=el('input');
+    slider.type='range';number.type='number';
+    [slider,number].forEach(function(e){e.min=0;e.max=outputs.max;e.value=now;e.setAttribute('aria-label',label);});
+    function set(value){
+      value=Math.max(0,Math.min(outputs.max,Math.round(Number(value)||0)));
+      slider.value=number.value=value;sent=Date.now();
+      return send({a:'out',bus:busIndex,addr:device.address,output:i,value:value});
+    }
+    function done(value){dragging=false;slider.blur();number.blur();set(value).then(poll);}
+    slider.oninput=function(){dragging=true;number.value=slider.value;if(Date.now()-sent>200)set(slider.value);};
+    slider.onchange=function(){done(slider.value);};
+    number.onchange=function(){done(number.value);};
+    box.appendChild(el('span',null,label));box.appendChild(slider);box.appendChild(number);
+    var quick=el('span');
+    [['0',0],['1/2',Math.round(outputs.max/2)],['Max',outputs.max]].forEach(function(q){quick.appendChild(button(q[0],function(){done(q[1]);}));});
+    box.appendChild(quick);
+  })(i);
+  return box;
+}
+
 function renderReading(reading,device,key,outputs,busIndex){
   var box=el('div');
   if(!reading.ok){box.appendChild(el('span','tag noanswer','no answer'));return box;}
 
   if(reading.bitCount){
     var grid=el('div','bits');
-    var canSet=allowWrite&&outputs&&busIndex!==null;
+    var any=false;
     for(var bit=reading.bitCount-1;bit>=0;bit--){
       (function(bit){
         var on=(reading.bits>>>bit)&1;
+        var canSet=allowWrite&&outputs&&busIndex!==null&&isOutput(outputs,bit);
+        if(canSet)any=true;
         grid.appendChild(el('span','n','P'+bit));
         var cell=track(key+'/b'+bit,on,el('span','b'+(on?' on':'')+(canSet?' set':''),String(on)));
         if(canSet){cell.title='Click to set this pin to '+(on?0:1);cell.onclick=function(){send({a:'out',bus:busIndex,addr:device.address,output:bit,value:on?0:1}).then(poll);};}
@@ -84,27 +116,20 @@ function renderReading(reading,device,key,outputs,busIndex){
       })(bit);
     }
     box.appendChild(grid);
+    if(any)box.appendChild(el('div','muted','Outlined pins are outputs: click to switch.'));
     return box;
   }
 
   var kv=el('div','kv');
   (reading.values||[]).forEach(function(value,index){
-    kv.appendChild(el('span','k',value.l));
+    var name=outputs&&outputs.values&&device.labels&&device.labels[index];
+    kv.appendChild(el('span','k',value.l+(name?' ('+name+')':'')));
     var v=track(key+'/v'+index,value.v,el('span','mono',value.v+(value.u?' '+value.u:'')));
     kv.appendChild(v);
   });
   box.appendChild(kv);
 
-  if(allowWrite&&outputs&&busIndex!==null){
-    var bar=el('div','bar');
-    var which=el('select');
-    for(var i=0;i<outputs.count;i++){var o=el('option',null,'Output '+i);o.value=i;which.appendChild(o);}
-    var number=el('input');number.type='number';number.min=0;number.max=outputs.max;number.value=0;
-    bar.appendChild(which);bar.appendChild(number);
-    bar.appendChild(button('Set',function(){number.blur();which.blur();send({a:'out',bus:busIndex,addr:device.address,output:which.value,value:number.value}).then(poll);}));
-    bar.appendChild(el('span','muted','0 .. '+outputs.max));
-    box.appendChild(bar);
-  }
+  if(allowWrite&&outputs&&busIndex!==null)box.appendChild(renderOutputs(outputs,device,busIndex));
   return box;
 }
 
@@ -269,9 +294,7 @@ function renderMode(state){
   }
   if(debug&&state.modeHeldBy){
     box.appendChild(el('p','muted','Debug mode is held by: '+state.modeHeldBy+'. It ends when that is released.'));
-    return box;
-  }
-  bar.appendChild(button(debug?'Back to normal operation':'Restart in debug mode',function(){
+  }else bar.appendChild(button(debug?'Back to normal operation':'Restart in debug mode',function(){
     var question=debug?'Restart the device in normal operation?':'Restart the device in debug mode? The application stays switched off until the next restart.';
     if(!confirm(question))return;
     send({a:'mode',v:debug?'normal':'debug'}).then(function(){
@@ -307,7 +330,7 @@ function render(state){
 }
 
 // Do not redraw under the user's hands
-function busy(){var a=document.activeElement;return a&&root.contains(a)&&(a.tagName==='SELECT'||(a.tagName==='INPUT'&&a.type==='number'));}
+function busy(){if(dragging)return true;var a=document.activeElement;return a&&root.contains(a)&&(a.tagName==='SELECT'||(a.tagName==='INPUT'&&a.type==='number'));}
 
 function poll(){
   if(restarting)return;

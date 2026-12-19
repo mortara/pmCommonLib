@@ -134,9 +134,15 @@ namespace
         if(!readRegisters(wire, address, 0xD0, &id, 1))
             return false;
 
+        // Eleven calibration words, fetched one by one as the data sheet
+        // shows it. Read in one go the chip gave wrong values and ran the
+        // bus into its timeout.
         uint8_t raw[22];
-        if(!readRegisters(wire, address, 0xAA, raw, 22))
-            return false;
+        for(uint8_t index = 0; index < 11; index++)
+        {
+            if(!readRegisters(wire, address, (uint8_t)(0xAA + index * 2), raw + index * 2, 2))
+                return false;
+        }
 
         auto word = [&raw](int index) { return (uint16_t)(((uint16_t)raw[index * 2] << 8) | raw[index * 2 + 1]); };
 

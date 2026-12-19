@@ -910,7 +910,9 @@ void pmDebugClass::FillState(JsonDocument &doc)
         if(level >= 0)
             pinJson["level"] = level;
 
-        pinJson["reserved"] = pmDebugGpio::Reserved(pin);
+        // Drivers reserve their own pins, too (I2C does). Those are shown
+        // with what uses them; "reserved" is for flash and the like.
+        pinJson["reserved"] = pmDebugGpio::Reserved(pin) && !pmDebugGpio::OwnedByPeripheral(pin);
         pinJson["usb"] = pmDebugGpio::Usb(pin);
         pinJson["strapping"] = pmDebugGpio::Strapping(pin);
         pinJson["locked"] = entry != nullptr && entry->locked;

@@ -105,6 +105,13 @@ namespace pmDebugGpio
 
     bool Reserved(int pin)
     {
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && (defined(CONFIG_SPIRAM_MODE_OCT) || defined(CONFIG_ESPTOOLPY_OCT_FLASH))
+        // The upper data lines of octal flash or PSRAM. The chip does not
+        // report them as reserved.
+        if(pin >= 33 && pin <= 37)
+            return true;
+#endif
+
 #ifdef PMDEBUG_HAS_GPIO_RESERVE
         return Valid(pin) && esp_gpio_is_reserved(1ULL << pin);
 #else

@@ -144,20 +144,21 @@ namespace
                 return false;
         }
 
-        auto word = [&raw](int index) { return (uint16_t)(((uint16_t)raw[index * 2] << 8) | raw[index * 2 + 1]); };
+        // Not "word": Arduino has a macro of that name, which won silently
+        auto calibrationWord = [&raw](int index) { return (uint16_t)(((uint16_t)raw[index * 2] << 8) | raw[index * 2 + 1]); };
 
         pmDebugLogic::Bmp180Calibration c;
-        c.ac1 = (int16_t)word(0);
-        c.ac2 = (int16_t)word(1);
-        c.ac3 = (int16_t)word(2);
-        c.ac4 = word(3);
-        c.ac5 = word(4);
-        c.ac6 = word(5);
-        c.b1 = (int16_t)word(6);
-        c.b2 = (int16_t)word(7);
-        c.mb = (int16_t)word(8);
-        c.mc = (int16_t)word(9);
-        c.md = (int16_t)word(10);
+        c.ac1 = (int16_t)calibrationWord(0);
+        c.ac2 = (int16_t)calibrationWord(1);
+        c.ac3 = (int16_t)calibrationWord(2);
+        c.ac4 = calibrationWord(3);
+        c.ac5 = calibrationWord(4);
+        c.ac6 = calibrationWord(5);
+        c.b1 = (int16_t)calibrationWord(6);
+        c.b2 = (int16_t)calibrationWord(7);
+        c.mb = (int16_t)calibrationWord(8);
+        c.mc = (int16_t)calibrationWord(9);
+        c.md = (int16_t)calibrationWord(10);
 
         const uint8_t startTemperature[2] = {0xF4, 0x2E};
         if(!writeBytes(wire, address, startTemperature, 2))
@@ -189,7 +190,7 @@ namespace
         reading.Add("Raw", "UT " + String(ut) + ", UP " + String(up));
         String calibration;
         for(int index = 0; index < 11; index++)
-            calibration += (index > 0 ? " " : "") + String(index == 3 || index == 4 || index == 5 ? (int32_t)word(index) : (int32_t)(int16_t)word(index));
+            calibration += (index > 0 ? " " : "") + String(index == 3 || index == 4 || index == 5 ? (int32_t)calibrationWord(index) : (int32_t)(int16_t)calibrationWord(index));
         reading.Add("Calibration", calibration);
         return true;
     }

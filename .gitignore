@@ -400,3 +400,6 @@ FodyWeavers.xsd
 *.sln.iml
 /.pio
 /.vscode
+
+# The Visual Studio rule "[Dd]ebug/" above would hide the debug page module
+!/src/debug/

@@ -268,28 +268,34 @@ void pmDebugClass::Setup()
 {
     _active = false;
 
-    if(!LittleFS.exists(DebugModeFlagPath))
-        return;
-
-    // Debug mode is for one start. The marker goes before anything else
+    // The marker of the page is for one start. It goes before anything else
     // happens: whatever goes wrong from here on, the next start is a normal
-    // one. If it cannot be removed, debug mode is not entered at all.
-    if(!LittleFS.remove(DebugModeFlagPath))
+    // one. If it cannot be removed, it does not count.
+    bool markerRemoved = false;
+    if(LittleFS.exists(DebugModeFlagPath))
     {
-        pmLogging.LogLn("Debug: could not remove the debug mode marker, starting normally");
-        return;
+        markerRemoved = LittleFS.remove(DebugModeFlagPath);
+        if(!markerRemoved)
+            pmLogging.LogLn("Debug: could not remove the debug mode marker, it is ignored");
     }
+
+    if(!markerRemoved && !_forced)
+        return;
 
     // An application that does not look at Active() would simply run, with
     // the page claiming it is off and switching pins under its drivers.
-    if(!_modeEnabled)
+    if(!pmDebugLogic::StartInDebugMode(_modeEnabled, markerRemoved, _forced))
     {
         pmLogging.LogLn("Debug: debug mode was asked for, but the application does not support it");
         return;
     }
 
     _active = true;
-    pmLogging.LogLn("Debug mode: the application is switched off for this start");
+
+    if(_forced)
+        pmLogging.LogLn("Debug mode: the application is switched off (" + _forcedReason + ")");
+    else
+        pmLogging.LogLn("Debug mode: the application is switched off for this start");
 }
 
 bool pmDebugClass::RequestMode(bool debug)
@@ -766,6 +772,10 @@ void pmDebugClass::FillState(JsonDocument &doc)
 
     doc["mode"] = _active ? "debug" : "normal";
     doc["modeSupported"] = _modeEnabled;
+
+    // Held by the application (a switch): the page cannot leave the mode
+    if(_active && _forced)
+        doc["modeHeldBy"] = _forcedReason;
     doc["loopRunning"] = loopRunning;
 
     JsonArray buses = doc["buses"].to<JsonArray>();

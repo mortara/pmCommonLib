@@ -203,6 +203,15 @@ namespace pmDebugLogic
         return (now - lastPoll) < PAGE_OPEN_MS && (now - lastRead) >= READ_INTERVAL_MS;
     }
 
+    // Does this start run in debug mode? Either the page left its marker for
+    // one start (and it could be removed), or the application forces it, with
+    // a hardware switch for example. Never in an application that does not
+    // look at the mode: it would simply run.
+    inline bool StartInDebugMode(bool modeEnabled, bool markerRemoved, bool forced)
+    {
+        return modeEnabled && (markerRemoved || forced);
+    }
+
     // May a device be read right now? debugReady: the application is off and
     // the library owns the buses. handPicked: somebody chose the type on the
     // page, so it may be wrong; then it is only read next to a running

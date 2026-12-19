@@ -191,6 +191,20 @@ void test_guessed_type_is_only_read_if_reading_sends_nothing()
     TEST_ASSERT_TRUE(ReadAllowed(true, true, true, false));    // debug mode: allowed
 }
 
+void test_forced_debug_mode_starts_without_the_marker(void)
+{
+    // modeEnabled, marker found and removed, forced by the application
+    TEST_ASSERT_TRUE(StartInDebugMode(true, false, true));
+    TEST_ASSERT_TRUE(StartInDebugMode(true, true, false));
+    TEST_ASSERT_FALSE(StartInDebugMode(true, false, false));
+}
+
+void test_debug_mode_never_starts_in_an_application_that_does_not_support_it(void)
+{
+    TEST_ASSERT_FALSE(StartInDebugMode(false, true, false));
+    TEST_ASSERT_FALSE(StartInDebugMode(false, false, true));
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -220,5 +234,7 @@ int main(int, char **)
     RUN_TEST(test_registered_type_is_read_next_to_the_application);
     RUN_TEST(test_type_that_needs_debug_mode_is_not_read_next_to_the_application);
     RUN_TEST(test_guessed_type_is_only_read_if_reading_sends_nothing);
+    RUN_TEST(test_forced_debug_mode_starts_without_the_marker);
+    RUN_TEST(test_debug_mode_never_starts_in_an_application_that_does_not_support_it);
     return UNITY_END();
 }

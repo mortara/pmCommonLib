@@ -107,6 +107,13 @@ class pmDebugClass
         // pmCommonLib.Setup().
         void EnableDebugMode() { _modeEnabled = true; }
 
+        // Makes this start a start in debug mode, whatever the page asked
+        // for: for a hardware switch or jumper the application reads itself.
+        // The page shows the reason and does not offer to leave the mode,
+        // the application decides when to restart. Needs EnableDebugMode().
+        // Call before pmCommonLib.Setup().
+        void ForceDebugMode(const String &reason) { _forced = true; _forcedReason = reason; }
+
         // Makes a pin an output that starts with the given level. Arduino's
         // digitalWrite() does nothing on a pin that is not an output yet, so
         // "digitalWrite, then pinMode" starts low whatever was written.
@@ -238,6 +245,8 @@ class pmDebugClass
         std::function<void()> _safeState;
 
         bool _modeEnabled = false;
+        bool _forced = false;
+        String _forcedReason;
         bool _active = false;
         bool _hardwareStarted = false;
 

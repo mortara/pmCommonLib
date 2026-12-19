@@ -266,6 +266,10 @@ function renderMode(state){
     box.appendChild(el('p','muted','This application does not support debug mode.'));
     return box;
   }
+  if(debug&&state.modeHeldBy){
+    box.appendChild(el('p','muted','Debug mode is held by: '+state.modeHeldBy+'. It ends when that is released.'));
+    return box;
+  }
   bar.appendChild(button(debug?'Back to normal operation':'Restart in debug mode',function(){
     var question=debug?'Restart the device in normal operation?':'Restart the device in debug mode? The application stays switched off until the next restart.';
     if(!confirm(question))return;

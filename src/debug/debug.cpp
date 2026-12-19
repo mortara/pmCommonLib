@@ -476,8 +476,9 @@ bool pmDebugClass::runJob()
     }
 
     TwoWire *wire = nullptr;
-    bool (*write)(TwoWire &, uint8_t, uint8_t, uint16_t, uint32_t) = nullptr;
+    bool (*write)(TwoWire &, uint8_t, uint8_t, uint16_t, uint32_t, pmDebugLogic::OutputLatch &) = nullptr;
     uint32_t mask = 0;
+    pmDebugLogic::OutputLatch latch;
     {
         pmLockGuard guard(_lock);
         I2CDevice *device = findDevice(job.bus, job.address);
@@ -491,9 +492,10 @@ bool pmDebugClass::runJob()
 
         wire = _buses[job.bus].wire;
         write = type.write;
+        latch = device->latch;
     }
 
-    bool ok = write(*wire, job.address, job.output, job.value, mask);
+    bool ok = write(*wire, job.address, job.output, job.value, mask, latch);
     if(!ok)
         pmLogging.LogLn("Debug: writing to device " + String(job.address) + " failed");
 
@@ -501,7 +503,10 @@ bool pmDebugClass::runJob()
     pmLockGuard guard(_lock);
     I2CDevice *device = findDevice(job.bus, job.address);
     if(device != nullptr)
+    {
+        device->latch = latch;
         device->everRead = false;
+    }
 
     return true;
 }
@@ -673,7 +678,10 @@ void pmDebugClass::finishScan(int busIndex)
         }
 
         if(!answers)
+        {
             device.reading = pmDebug::Reading();
+            device.latch.Forget();
+        }
 
         device.inScan = answers;
     }
@@ -738,6 +746,8 @@ bool pmDebugClass::runRead(uint32_t now)
             device.readMs = took;
             device.reading = reading.ok ? reading : pmDebug::Reading();   // no old values for a silent device
             device.lastReadOk = reading.ok;
+            if(!reading.ok)
+                device.latch.Forget();   // unplugged: it starts with other values
             device.everRead = true;
             device.lastRead = now;
             _readCursor = index + 1;
@@ -915,6 +925,8 @@ void pmDebugClass::FillState(JsonDocument &doc)
                     outputs["count"] = type->outputCount;
                     outputs["max"] = type->outputMax;
                     outputs["mask"] = outputMask(device);
+                    if(device.latch.known)
+                        outputs["set"] = device.latch.bits;
 
                     if(!device.reading.outputs.empty())
                     {
@@ -1051,6 +1063,7 @@ String pmDebugClass::Command(const String &action, const std::function<String(co
         device->handPicked = type >= 0;
         device->typeName = type >= 0 ? name : (device->expected ? device->typeName : String(""));
         device->reading = pmDebug::Reading();
+        device->latch.Forget();
         device->everRead = false;
         device->lastReadOk = true;
         return "";

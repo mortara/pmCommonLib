@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <vector>
+#include "debug_logic.hpp"
 
 namespace pmDebug
 {
@@ -66,8 +67,10 @@ namespace pmDebug
         uint8_t outputCount;
         uint16_t outputMax;
         // outputMask has a bit for every output the page may set; the other
-        // pins of a port expander are inputs and have to stay that.
-        bool (*write)(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t outputMask);
+        // pins of a port expander are inputs and have to stay that. latch is
+        // for devices that do not tell what was written to them: start from
+        // it and Set() it after a write. Other types leave it alone.
+        bool (*write)(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t outputMask, pmDebugLogic::OutputLatch &latch);
 
         // True if reading only fetches bytes and sends nothing but the
         // address. Such a type is harmless to try on a device that turns out

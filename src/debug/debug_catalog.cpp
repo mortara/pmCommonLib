@@ -72,14 +72,18 @@ namespace
     }
 
     // A pin written 1 is an input with a weak pull-up, written 0 it pulls low
-    bool pcf8574Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t outputMask)
+    bool pcf8574Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t outputMask, pmDebugLogic::OutputLatch &latch)
     {
         uint8_t state;
         if(!readBytes(wire, address, &state, 1))
             return false;
 
-        state = pmDebugLogic::Pcf8574Byte(state, output, value != 0, outputMask);
-        return writeBytes(wire, address, &state, 1);
+        state = pmDebugLogic::Pcf8574Byte((uint8_t)latch.Base(state), output, value != 0, outputMask);
+        if(!writeBytes(wire, address, &state, 1))
+            return false;
+
+        latch.Set(state);
+        return true;
     }
 
     // ---- MCP23017: sixteen pins, registers in the power-on layout (BANK = 0)
@@ -237,7 +241,7 @@ namespace
 
     // Multi-write of one channel. Reference voltage, power-down and gain
     // stay as they are.
-    bool mcp4728Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t)
+    bool mcp4728Write(TwoWire &wire, uint8_t address, uint8_t output, uint16_t value, uint32_t, pmDebugLogic::OutputLatch &)
     {
         uint8_t data[24];
         if(!readBytes(wire, address, data, 24))

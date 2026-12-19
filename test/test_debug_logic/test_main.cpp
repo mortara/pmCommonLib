@@ -287,6 +287,31 @@ void test_expander_write_keeps_inputs_released(void)
     TEST_ASSERT_EQUAL_HEX8(0xF1, Pcf8574Byte(0x73, 1, false, 0x0F));
 }
 
+void test_second_led_does_not_switch_off_the_first(void)
+{
+    // A lit LED pulls its pin so low that it reads 0 although it was set to 1
+    const uint8_t level = 0x00;
+    OutputLatch latch;
+
+    latch.Set(Pcf8574Byte((uint8_t)latch.Base(level), 0, true, 0xFF));
+    TEST_ASSERT_EQUAL_HEX32(0x01, latch.Base(level));
+
+    latch.Set(Pcf8574Byte((uint8_t)latch.Base(level), 3, true, 0xFF));
+    TEST_ASSERT_EQUAL_HEX32(0x09, latch.Base(level));
+}
+
+void test_unknown_latch_starts_from_the_pin_levels(void)
+{
+    OutputLatch latch;
+    TEST_ASSERT_FALSE(latch.known);
+    TEST_ASSERT_EQUAL_HEX32(0xF3, latch.Base(0xF3));
+
+    // A device that was unplugged starts with other values
+    latch.Set(0x01);
+    latch.Forget();
+    TEST_ASSERT_EQUAL_HEX32(0xFF, latch.Base(0xFF));
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
@@ -327,6 +352,8 @@ int main(int, char **)
     RUN_TEST(test_only_declared_outputs_can_be_written);
     RUN_TEST(test_expander_write_changes_one_output);
     RUN_TEST(test_expander_write_keeps_inputs_released);
+    RUN_TEST(test_second_led_does_not_switch_off_the_first);
+    RUN_TEST(test_unknown_latch_starts_from_the_pin_levels);
     RUN_TEST(test_forced_debug_mode_starts_without_the_marker);
     RUN_TEST(test_debug_mode_never_starts_in_an_application_that_does_not_support_it);
     return UNITY_END();

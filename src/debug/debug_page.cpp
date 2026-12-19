@@ -104,12 +104,13 @@ function renderReading(reading,device,key,outputs,busIndex){
     var any=false;
     for(var bit=reading.bitCount-1;bit>=0;bit--){
       (function(bit){
-        var on=(reading.bits>>>bit)&1;
+        // An output shows what was set here: a lit LED can pull its pin down to 0
+        var level=(reading.bits>>>bit)&1,written=outputs&&outputs.set!==undefined&&isOutput(outputs,bit),on=written?(outputs.set>>>bit)&1:level;
         var canSet=allowWrite&&outputs&&busIndex!==null&&isOutput(outputs,bit);
         if(canSet)any=true;
         grid.appendChild(el('span','n','P'+bit));
         var cell=track(key+'/b'+bit,on,el('span','b'+(on?' on':'')+(canSet?' set':''),String(on)));
-        if(canSet){cell.title='Click to set this pin to '+(on?0:1);cell.onclick=function(){send({a:'out',bus:busIndex,addr:device.address,output:bit,value:on?0:1}).then(poll);};}
+        if(canSet){cell.title='Click to set this pin to '+(on?0:1)+(written&&on!==level?' (set to '+on+', the pin reads '+level+')':'');cell.onclick=function(){send({a:'out',bus:busIndex,addr:device.address,output:bit,value:on?0:1}).then(poll);};}
         grid.appendChild(cell);
         var label=(device.labels&&device.labels[bit])||'';
         var l=el('span','l',label);l.title=label;grid.appendChild(l);

@@ -296,8 +296,23 @@ namespace pmDebugLogic
         return debugMode && typeHasWrite && declared && output < outputCount && value <= maxValue;
     }
 
-    // New port byte of a PCF8574 when one output changes. level is what the
-    // pins read now. Pins that are no outputs are always written 1: that
+    // What was last written to the outputs of a device that only tells the
+    // levels of its pins. Those are something else: an LED that is lit pulls
+    // its pin so low that it reads 0, and writing that back for the next
+    // output would switch the LED off.
+    struct OutputLatch
+    {
+        bool known = false;
+        uint32_t bits = 0;
+
+        // What to start from: the last write, or the levels before the first
+        uint32_t Base(uint32_t level) const { return known ? bits : level; }
+        void Set(uint32_t written) { known = true; bits = written; }
+        void Forget() { known = false; bits = 0; }
+    };
+
+    // New port byte of a PCF8574 when one output changes. level is what was
+    // last written, or what the pins read if that is not known. Pins that are no outputs are always written 1: that
     // releases them. Writing back the 0 of a button that is being pressed
     // would hold the pin low after the button is let go.
     inline uint8_t Pcf8574Byte(uint8_t level, uint8_t output, bool high, uint32_t outputMask)

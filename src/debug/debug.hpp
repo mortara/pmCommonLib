@@ -192,6 +192,7 @@ class pmDebugClass
             std::vector<String> labels;
             bool outputsDeclared = false;
             uint32_t declaredOutputs = 0;
+            pmDebugLogic::OutputLatch latch;
             std::function<void()> prepare;
             pmDebug::Reading reading;
         };

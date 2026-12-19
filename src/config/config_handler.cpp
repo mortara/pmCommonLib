@@ -1,5 +1,8 @@
 #include "config_handler.hpp"
 #include "../pmCommonLib.hpp"
+#if defined(ESP32)
+#include <esp_system.h>
+#endif
 
 static const char CONFIG_CSS[] PROGMEM = R"CSS(
 *,*::before,*::after{box-sizing:border-box}
@@ -227,6 +230,55 @@ static String formatUptime(unsigned long ms)
     return out + String(h) + "h " + String(m) + "m " + String(s) + "s";
 }
 
+static const char *flashModeName(FlashMode_t mode)
+{
+    switch(mode)
+    {
+        case FM_QIO:  return "QIO";
+        case FM_QOUT: return "QOUT";
+        case FM_DIO:  return "DIO";
+        case FM_DOUT: return "DOUT";
+        #if defined(ESP32)
+        case FM_FAST_READ: return "Fast read";
+        case FM_SLOW_READ: return "Slow read";
+        #endif
+        default: return "Unknown";
+    }
+}
+
+#if defined(ESP32)
+static String resetReason()
+{
+    const auto reason = esp_reset_reason();
+    switch(reason)
+    {
+        case ESP_RST_POWERON:   return "Power on";
+        case ESP_RST_EXT:       return "External reset";
+        case ESP_RST_SW:        return "Software restart";
+        case ESP_RST_PANIC:     return "Panic";
+        case ESP_RST_INT_WDT:   return "Interrupt watchdog";
+        case ESP_RST_TASK_WDT:  return "Task watchdog";
+        case ESP_RST_WDT:       return "Watchdog";
+        case ESP_RST_DEEPSLEEP: return "Deep sleep wakeup";
+        case ESP_RST_BROWNOUT:  return "Brownout";
+        case ESP_RST_SDIO:      return "SDIO";
+        #if ESP_IDF_VERSION_MAJOR >= 5
+        case ESP_RST_USB:        return "USB";
+        case ESP_RST_JTAG:       return "JTAG";
+        case ESP_RST_EFUSE:      return "eFuse error";
+        case ESP_RST_PWR_GLITCH: return "Power glitch";
+        case ESP_RST_CPU_LOCKUP: return "CPU lockup";
+        #endif
+        default: return "Unknown (" + String(int(reason)) + ")";
+    }
+}
+#endif
+
+static String formatKB(uint32_t bytes)
+{
+    return String(bytes / 1024.0, 1) + " KB";
+}
+
 String pmConfigHandler::StatusPage(AsyncWebServerRequest *request)
 {
     String html = "<h3>Chip</h3><table class='kv'>";
@@ -234,22 +286,46 @@ String pmConfigHandler::StatusPage(AsyncWebServerRequest *request)
     #if defined(ESP8266)
     html += statusRow("Model", "ESP8266");
     html += statusRow("Chip ID", String(ESP.getChipId(), HEX));
-    html += statusRow("Core version", ESP.getCoreVersion());
     html += statusRow("CPU frequency", String(ESP.getCpuFreqMHz()) + " MHz");
-    html += statusRow("Flash size", String(ESP.getFlashChipSize() / 1024) + " KB");
-    html += statusRow("Firmware size", String(ESP.getSketchSize() / 1024) + " KB (" + String(ESP.getFreeSketchSpace() / 1024) + " KB free)");
-    html += statusRow("Free heap", String(ESP.getFreeHeap() / 1024.0, 1) + " KB");
+    html += statusRow("Core version", ESP.getCoreVersion());
     html += statusRow("Reset reason", ESP.getResetReason());
     #else
     html += statusRow("Model", String(ESP.getChipModel()) + " rev " + String(ESP.getChipRevision()));
     html += statusRow("Cores", String(ESP.getChipCores()));
     html += statusRow("CPU frequency", String(getCpuFrequencyMhz()) + " MHz");
-    html += statusRow("Flash size", String(ESP.getFlashChipSize() / 1024) + " KB");
-    html += statusRow("Firmware size", String(ESP.getSketchSize() / 1024) + " KB (" + String(ESP.getFreeSketchSpace() / 1024) + " KB free)");
-    html += statusRow("Free heap", String(ESP.getFreeHeap() / 1024.0, 1) + " KB (min " + String(ESP.getMinFreeHeap() / 1024.0, 1) + " KB)");
-    html += statusRow("SDK version", ESP.getSdkVersion());
+    html += statusRow("Crystal frequency", String(getXtalFrequencyMhz()) + " MHz");
+    #ifdef ESP_ARDUINO_VERSION_STR
+    html += statusRow("Core version", ESP_ARDUINO_VERSION_STR);
     #endif
+    html += statusRow("Reset reason", resetReason());
+    #endif
+    html += statusRow("SDK version", ESP.getSdkVersion());
     html += statusRow("Uptime", formatUptime(millis()));
+    html += "</table>";
+
+    html += "<h3>Memory</h3><table class='kv'>";
+    html += statusRow("Flash size", String(ESP.getFlashChipSize() / 1024) + " KB");
+    const uint32_t flashSpeed = ESP.getFlashChipSpeed();
+    if(flashSpeed)
+        html += statusRow("Flash frequency", String(flashSpeed / 1000000) + " MHz");
+    html += statusRow("Flash mode", flashModeName(ESP.getFlashChipMode()));
+    html += statusRow("Firmware size", String(ESP.getSketchSize() / 1024) + " KB (" + String(ESP.getFreeSketchSpace() / 1024) + " KB free)");
+    #if defined(ESP8266)
+    html += statusRow("Free heap", formatKB(ESP.getFreeHeap()));
+    html += statusRow("Largest free block", formatKB(ESP.getMaxFreeBlockSize()));
+    #else
+    html += statusRow("Heap size", formatKB(ESP.getHeapSize()));
+    html += statusRow("Free heap", formatKB(ESP.getFreeHeap()) + " (min " + formatKB(ESP.getMinFreeHeap()) + ")");
+    html += statusRow("Largest free block", formatKB(ESP.getMaxAllocHeap()));
+    const uint32_t psram = ESP.getPsramSize();
+    if(psram)
+    {
+        html += statusRow("PSRAM size", formatKB(psram));
+        html += statusRow("Free PSRAM", formatKB(ESP.getFreePsram()) + " (min " + formatKB(ESP.getMinFreePsram()) + ")");
+    }
+    else
+        html += statusRow("PSRAM", "Unavailable");
+    #endif
     html += "</table>";
 
     html += "<h3>Network</h3><table class='kv'>";

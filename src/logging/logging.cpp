@@ -3,19 +3,19 @@
 #include "pmCommonLib.hpp"
 
 
-void pmLoggingClass::LogLn(String text, bool towebserial, bool toserial)
+void pmLoggingClass::LogLn(String text, bool towebserial, bool toserial, bool tofile)
 {
-    Log(text.c_str(),true, towebserial,toserial);
+    Log(text.c_str(), true, towebserial, toserial, tofile);
 }
 
-void pmLoggingClass::Log(String text, bool newline, bool towebserial, bool toserial)
+void pmLoggingClass::Log(String text, bool newline, bool towebserial, bool toserial, bool tofile)
 {
-    Log(text.c_str(), newline, towebserial, toserial);
+    Log(text.c_str(), newline, towebserial, toserial, tofile);
 }
 
-void pmLoggingClass::LogLn(const char *text, bool towebserial, bool toserial)
+void pmLoggingClass::LogLn(const char *text, bool towebserial, bool toserial, bool tofile)
 {
-    Log(text, true, towebserial, toserial);
+    Log(text, true, towebserial, toserial, tofile);
 }
 
 void pmLoggingClass::LogLn()
@@ -23,7 +23,7 @@ void pmLoggingClass::LogLn()
     Log("", true);
 }
 
-void pmLoggingClass::Log(const char *text, bool newline, bool towebserial, bool toserial)
+void pmLoggingClass::Log(const char *text, bool newline, bool towebserial, bool toserial, bool tofile)
 {
     if(text == nullptr)
         text = "";
@@ -53,9 +53,10 @@ void pmLoggingClass::Log(const char *text, bool newline, bool towebserial, bool 
                 Serial.print(text);
         }
 
-        writeToLogFile(text, newline);
+        if(tofile)
+            writeToLogFile(text, newline);
 
-        if(_fileLoggingReady && _pending.length() > 0)
+        if(tofile && _fileLoggingReady && _pending.length() > 0)
         {
             // A burst of lines must not wait for the next regular flush, or
             // the buffer runs full and lines get lost.

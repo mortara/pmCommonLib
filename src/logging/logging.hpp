@@ -51,11 +51,14 @@ class pmLoggingClass
         void writeToLogFile(const char *text, bool newline);
 
     public:
-        void Log(String text, bool newline = false, bool towebserial = true, bool toserial = true);
-        void LogLn(String text, bool towebserial = true, bool toserial = true);
+        // tofile = false keeps a line out of the logfile, for messages that
+        // come so often that they would fill it. Such a call never writes to
+        // the flash, not even the lines collected by others.
+        void Log(String text, bool newline = false, bool towebserial = true, bool toserial = true, bool tofile = true);
+        void LogLn(String text, bool towebserial = true, bool toserial = true, bool tofile = true);
 
-        void Log(const char *text, bool newline = false, bool towebserial = true, bool toserial = true);
-        void LogLn(const char *text, bool towebserial = true, bool toserial = true);
+        void Log(const char *text, bool newline = false, bool towebserial = true, bool toserial = true, bool tofile = true);
+        void LogLn(const char *text, bool towebserial = true, bool toserial = true, bool tofile = true);
 
         void LogLn();
 

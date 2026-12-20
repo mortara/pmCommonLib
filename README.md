@@ -686,6 +686,7 @@ Common issues:
 - MQTT reconnects after 5 seconds; the pause doubles after every failed attempt, up to 60 seconds
 - MQTT messages are queued (128 on ESP32, 32 on ESP8266, `MQTT_MAX_QUEUE`); when the queue is full the oldest state messages are dropped
 - Log lines are written to the logfile about once per second, so the last second before a crash can be missing
+- `pmLogging.LogLn(text, true, true, false)` sends a line to WebSerial and serial only, not to the logfile; meant for messages that come very often
 - With a device password, WebSerial relies on the browser sending the login for the WebSocket as well
 
 ---
